@@ -180,10 +180,10 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                 <p>Clubs farther right recovered more runs. Clubs higher up saw more value go uncorrected. Larger circles indicate more challenges.</p>
               </div>
               <div class="chart-wrap" id="team-scatter-wrap">
-                <svg id="team-scatter" role="img" aria-label="Team challenge value versus potential uncorrected run value"></svg>
+                <svg id="team-scatter" role="group" aria-label="Team challenge value versus potential uncorrected run value"></svg>
                 <div class="chart-tooltip" aria-hidden="true"></div>
               </div>
-              <p class="chart-footnote">Click a club to update the selected-team profile.</p>
+              <p class="chart-footnote">Each label connects to its club’s dot. Select a label to update the team profile.</p>
             </article>
           </div>
         </section>
@@ -542,7 +542,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       const select = document.getElementById('team-select');
       if (select.value !== team) select.value = team;
       renderSelectedTeam();
-      renderTeamScatter();
+      highlightScatterTeam();
       renderTeamLossChart();
     }
 
@@ -608,18 +608,82 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       });
     }
 
+    function highlightScatterTeam() {
+      document.querySelectorAll('#team-scatter [data-team]').forEach(node => {
+        const selected = node.dataset.team === selectedTeam;
+        node.classList.toggle('selected', selected);
+        if (node.classList.contains('team-point')) {
+          node.setAttribute('aria-pressed', String(selected));
+        } else if (selected) {
+          // Keep the highlighted dot and leader visible in a dense cluster.
+          node.parentElement.append(node);
+        }
+      });
+    }
+
+    function placeClubLabels(points, bounds, labelWidth, labelHeight) {
+      // Reserve a column at either edge for labels. At least half the clubs fit
+      // in each column even when all data points are concentrated in one area.
+      const columns = Math.floor((bounds.right - bounds.left) / (labelWidth + 4));
+      const rows = Math.floor((bounds.bottom - bounds.top) / (labelHeight + 4));
+      const slots = [];
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < columns; col++) {
+          const x = bounds.left + (col + 0.5) * (bounds.right - bounds.left) / columns;
+          const y = bounds.top + (row + 0.5) * (bounds.bottom - bounds.top) / rows;
+          const coversDot = points.some(p => Math.abs(x - p.x) < labelWidth / 2 + p.radius + 2 &&
+                                             Math.abs(y - p.y) < labelHeight / 2 + p.radius + 2);
+          if (!coversDot) slots.push({ x, y });
+        }
+      }
+      const distance = (point, slot) => Math.hypot(point.x - slot.x, point.y - slot.y);
+      for (const point of points) {
+        let best = 0;
+        for (let i = 1; i < slots.length; i++) {
+          if (distance(point, slots[i]) < distance(point, slots[best])) best = i;
+        }
+        point.label = slots.splice(best, 1)[0];
+      }
+      // Swapping destinations shortens crossed or unnecessarily long leaders.
+      let improved;
+      do {
+        improved = false;
+        for (const [i, a] of points.entries()) {
+          for (let j = 0; j < slots.length; j++) {
+            if (distance(a, slots[j]) + 0.1 < distance(a, a.label)) {
+              [a.label, slots[j]] = [slots[j], a.label];
+              improved = true;
+            }
+          }
+          for (let j = i + 1; j < points.length; j++) {
+            const b = points[j];
+            if (distance(a, b.label) + distance(b, a.label) + 0.1 < distance(a, a.label) + distance(b, b.label)) {
+              [a.label, b.label] = [b.label, a.label];
+              improved = true;
+            }
+          }
+        }
+      } while (improved);
+    }
+
     function renderTeamScatter() {
       const svg = document.getElementById('team-scatter');
       const wrapper = document.getElementById('team-scatter-wrap');
       const width = chartWidth(svg);
-      const height = width < 500 ? 420 : 500;
+      const labelWidth = 30, labelHeight = 24;
+      const margin = { top: 18, right: 12, bottom: 48, left: 46 };
+      const height = Math.max(500, Math.ceil(DATA.teams.length / 2) * (labelHeight + 4) + margin.top + margin.bottom);
       setupSvg(svg, width, height);
-      const margin = { top: 22, right: 24, bottom: 48, left: 52 };
-      const xExtent = [Math.min(...DATA.teams.map((d) => d.recoveredRe)) - 1, Math.max(...DATA.teams.map((d) => d.recoveredRe)) + 1];
-      const yExtent = [Math.min(...DATA.teams.map((d) => d.totalForgoneRe)) - 1, Math.max(...DATA.teams.map((d) => d.totalForgoneRe)) + 1];
-      const x = linear(xExtent[0], xExtent[1], margin.left, width - margin.right);
-      const y = linear(yExtent[0], yExtent[1], height - margin.bottom, margin.top);
-      const attemptScale = linear(Math.min(...DATA.teams.map((d) => d.attempts)), Math.max(...DATA.teams.map((d) => d.attempts)), 10, 19);
+      const bounds = { left: margin.left, right: width - margin.right, top: margin.top, bottom: height - margin.bottom };
+      const xExtent = [Math.min(...DATA.teams.map(d => d.recoveredRe)) - 1, Math.max(...DATA.teams.map(d => d.recoveredRe)) + 1];
+      const yExtent = [Math.min(...DATA.teams.map(d => d.totalForgoneRe)) - 1, Math.max(...DATA.teams.map(d => d.totalForgoneRe)) + 1];
+      const x = linear(xExtent[0], xExtent[1], bounds.left + labelWidth + 10, bounds.right - labelWidth - 10);
+      const y = linear(yExtent[0], yExtent[1], bounds.bottom, bounds.top);
+      const attemptScale = linear(Math.min(...DATA.teams.map(d => d.attempts)), Math.max(...DATA.teams.map(d => d.attempts)), 3, 6);
+      const points = DATA.teams.map(stats => ({
+        stats, x: x(stats.recoveredRe), y: y(stats.totalForgoneRe), radius: attemptScale(stats.attempts)
+      }));
+      placeClubLabels(points, bounds, labelWidth, labelHeight);
 
       [5, 10, 15, 20, 25, 30].filter((v) => v >= xExtent[0] && v <= xExtent[1]).forEach((tick) => {
         svg.append(svgNode('line', { x1: x(tick), x2: x(tick), y1: margin.top, y2: height - margin.bottom, stroke: COLORS.grid, opacity: 0.65 }));
@@ -630,18 +694,58 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
         svg.append(svgNode('text', { x: margin.left - 8, y: y(tick) + 4, 'text-anchor': 'end', class: 'svg-tick' }, String(tick)));
       });
 
-      DATA.teams.forEach((d) => {
-        const group = svgNode('g', { class: d.team === selectedTeam ? 'team-point selected' : 'team-point' });
-        const radius = attemptScale(d.attempts);
-        const fill = d.team === selectedTeam ? COLORS.blue : COLORS.blue2;
-        const circle = svgNode('circle', { cx: x(d.recoveredRe), cy: y(d.totalForgoneRe), r: radius, fill, opacity: d.team === selectedTeam ? 1 : 0.72, stroke: d.team === selectedTeam ? COLORS.gold : COLORS.white, 'stroke-width': d.team === selectedTeam ? 4 : 1.5 });
-        const label = svgNode('text', { x: x(d.recoveredRe), y: y(d.totalForgoneRe) + 4, 'text-anchor': 'middle', class: 'svg-point-label' }, d.team);
-        group.append(circle, label);
-        svg.append(group);
-        const html = `<strong>${d.team}</strong><br>${fmt1(d.recoveredRe)} correction runs<br>${fmt1(d.totalForgoneRe)} potential RE uncorrected<br><span>${pct(d.successRate)} success · ${d.attempts} attempts</span>`;
-        addHover(wrapper, group, html);
-        group.addEventListener('click', () => selectTeam(d.team));
+      const leaders = svgNode('g', { 'aria-hidden': 'true' });
+      const dots = svgNode('g', { 'aria-hidden': 'true' });
+      const labels = svgNode('g');
+      svg.append(leaders, dots, labels);
+      for (const point of points) {
+        const d = point.stats;
+        const teamAttr = { 'data-team': d.team };
+        leaders.append(svgNode('line', { ...teamAttr, class: 'club-leader',
+          x1: point.x, y1: point.y, x2: point.label.x, y2: point.label.y }));
+        point.dot = svgNode('circle', { ...teamAttr, class: 'club-dot', cx: point.x, cy: point.y, r: point.radius });
+        dots.append(point.dot);
+        const control = svgNode('g', { ...teamAttr, class: 'team-point', role: 'button' });
+        control.append(
+          svgNode('rect', { x: point.label.x - labelWidth / 2, y: point.label.y - labelHeight / 2,
+            width: labelWidth, height: labelHeight, rx: 5 }),
+          svgNode('text', { x: point.label.x, y: point.label.y, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, d.team)
+        );
+        labels.append(control);
+        point.description = `<strong>${d.team}</strong><br>${fmt1(d.recoveredRe)} correction runs<br>${fmt1(d.totalForgoneRe)} potential RE uncorrected<br><span>${pct(d.successRate)} success · ${d.attempts} attempts</span>`;
+        addHover(wrapper, control, point.description);
+        control.addEventListener('click', () => selectTeam(d.team));
+        control.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            selectTeam(d.team);
+          }
+        });
+      }
+      // At intersecting dots, resolve a pointer action by distance to the
+      // measured coordinates, independently of SVG paint order.
+      function closestDot(event) {
+        const cursor = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+        let closest, shortest = Infinity;
+        for (const point of points) {
+          const distance = Math.hypot(point.x - cursor.x, point.y - cursor.y);
+          if (distance <= point.radius + 1 && distance < shortest) {
+            closest = point;
+            shortest = distance;
+          }
+        }
+        return closest;
+      }
+      dots.addEventListener('click', event => {
+        const point = closestDot(event);
+        if (point) selectTeam(point.stats.team);
       });
+      dots.addEventListener('pointermove', event => {
+        const point = closestDot(event);
+        if (point) showTooltip(wrapper, point.dot, point.description);
+      });
+      dots.addEventListener('pointerleave', () => hideTooltip(wrapper));
+      highlightScatterTeam();
 
       svg.append(svgNode('text', { x: (margin.left + width - margin.right) / 2, y: height - 8, 'text-anchor': 'middle', class: 'svg-axis-title' }, 'Correction runs recovered'));
       const yTitle = svgNode('text', { x: 15, y: height / 2, 'text-anchor': 'middle', class: 'svg-axis-title', transform: `rotate(-90 15 ${height / 2})` }, 'Potential RE uncorrected');
@@ -1032,8 +1136,16 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     .svg-axis-title { fill: var(--abs-blue); font-size: 11px; font-weight: 700; }
     .svg-team { fill: var(--abs-muted); font-size: 10px; font-weight: 700; cursor: pointer; }
     .svg-team.selected { fill: var(--abs-red); }
-    .svg-point-label { fill: #fff; font-size: 8px; font-weight: 700; pointer-events: none; }
+    .club-leader { stroke: #adb8c8; stroke-width: 1; pointer-events: none; }
+    .club-leader.selected { stroke: var(--abs-blue); stroke-width: 2; }
+    .club-dot { fill: var(--abs-blue-2); stroke: white; stroke-width: .7; cursor: pointer; }
+    .club-dot.selected { fill: var(--abs-blue); stroke: var(--abs-gold); stroke-width: 1.5; }
     .team-point { cursor: pointer; }
+    .team-point rect { fill: #fff; stroke: #a7b5cd; }
+    .team-point text { fill: var(--abs-blue); font-size: 10px; font-weight: 700; pointer-events: none; }
+    .team-point.selected rect { fill: var(--abs-blue); stroke: var(--abs-blue); }
+    .team-point.selected text { fill: #fff; }
+    .team-point:hover rect, .team-point:focus-visible rect { stroke: var(--abs-gold); stroke-width: 2; }
     .flow-bar { display: flex; height: 2rem; overflow: hidden; border-radius: .35rem; }
     .flow-bar div { min-width: 3px; }
     .flow-legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; margin-top: 1rem; }

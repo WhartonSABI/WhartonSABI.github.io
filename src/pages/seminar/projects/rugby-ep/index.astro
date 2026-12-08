@@ -53,7 +53,8 @@ const dataUrl = `${import.meta.env.BASE_URL}rugby-ep/data.json`;
             <div class="field-group">
               <label class="field-label" for="d-touch-slider">Meters gained to touch</label>
               <input id="d-touch-slider" class="state-slider" type="range" min="0" max="30" step="1" value="20" />
-              <div class="slider-meta"><span>0</span><strong id="d-touch-val">20</strong><span>30</span></div>
+              <div class="slider-meta"><span>0</span><strong id="d-touch-val">20</strong><span id="d-touch-max">30</span></div>
+              <p class="plot-note" id="lineout-location"></p>
             </div>
 
             <div class="field-group">
@@ -102,6 +103,8 @@ const dataUrl = `${import.meta.env.BASE_URL}rugby-ep/data.json`;
     let cachedMatchup;
     let zoneDraws;
     const sliders = ['x', 'y', 'd-touch', 'card'];
+    const gainSlider = get('d-touch-slider');
+    const gainCap = Number(gainSlider.max);
     const signed = (x) => (x > 0 ? '+' : '') + x.toFixed(2);
     const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 
@@ -218,12 +221,21 @@ const dataUrl = `${import.meta.env.BASE_URL}rugby-ep/data.json`;
         <text x="204" y="176" text-anchor="middle">Meters gained to touch</text>`;
     }
 
+    function setGainLimit(distance) {
+      const max = Math.max(0, Math.min(gainCap, distance - DATA.lineout.meterLevels[0]));
+      gainSlider.max = String(max);
+      gainSlider.disabled = max === 0;
+      get('d-touch-max').textContent = String(max);
+    }
+
     function update() {
+      setGainLimit(Number(get('y-slider').value));
       const [x, y, gain, card] = sliders.map((id) => {
         const value = Number(get(id + '-slider').value);
         get(id + '-val').textContent = String(value);
         return value;
       });
+      get('lineout-location').textContent = `Lineout ${y - gain} m from the opposition try line.`;
       const equal = get('equal-teams').checked;
       get('team-selects').hidden = equal;
       const teamStrength = (id) => DATA.teams.find((t) => t.name === get(id).value).strength;
@@ -243,6 +255,7 @@ const dataUrl = `${import.meta.env.BASE_URL}rugby-ep/data.json`;
 
     function resetStudy() {
       get('equal-teams').checked = true;
+      setGainLimit(DATA.study.y);
       const values = [DATA.study.x, DATA.study.y, DATA.study.gain, 0];
       sliders.forEach((id, i) => { get(id + '-slider').value = values[i]; });
       get('l2m-toggle').setAttribute('aria-pressed', 'false');
