@@ -13,8 +13,8 @@ source_data_dir <- file.path(root, "..", "seminar", "projects", "rugby-ep", "dat
 out_dir <- file.path(root, "public", "rugby-ep")
 out_file <- file.path(out_dir, "data.json")
 
-phase_file <- file.path(source_data_dir, "phase_2018-19.csv")
-kick_file <- file.path(source_data_dir, "Goal kicking data.csv")
+phase_file <- file.path(source_data_dir, "phase_2018-19.csv.gz")
+kick_file <- file.path(source_data_dir, "Goal kicking data.csv.gz")
 bootstrap_file <- file.path(source_data_dir, "bootstrap.rds")
 
 zone_names <- c(
@@ -27,7 +27,6 @@ zone_names <- c(
   "5m-22m (own)",
   "Goal-5m (own)"
 )
-zone_breaks <- c(0, 5, 22, 40, 50, 60, 78, 95, 100)
 
 to_num <- function(x) {
   y <- suppressWarnings(as.numeric(x))
@@ -82,7 +81,6 @@ team_strengths_df <- team_results %>%
   ) %>%
   arrange(team)
 
-team_strengths <- setNames(team_strengths_df$strength, team_strengths_df$team)
 
 # Kick model + restart lookup
 kick_data <- read_csv(kick_file, show_col_types = FALSE) %>%
@@ -101,13 +99,10 @@ kick_data <- kick_data %>%
   )
 
 kick_model <- glm(make ~ angle + distance, family = binomial(link = "logit"), data = kick_data)
-kick_coef <- as.numeric(coef(kick_model))
-kick_vcov <- unname(vcov(kick_model))
 
 phase_restarts <- phase_data %>%
   group_by(Round, Home, Away) %>%
   filter(Phase == 1) %>%
-  arrange(ID, .by_group = TRUE) %>%
   mutate(
     points_diff_change = abs(Points_Difference) - abs(lag(Points_Difference)),
     is_first_row = row_number() == 1,
@@ -122,104 +117,70 @@ phase_restarts <- phase_data %>%
   ungroup() %>%
   mutate(points = outcome_points)
 
-miss_by_zone <- phase_restarts %>%
-  group_by(Location) %>%
-  summarise(
-    n = n(),
-    avg_ep = mean(points, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-miss_lookup <- tibble(
-  location = zone_names,
-  y_min = zone_breaks[-length(zone_breaks)],
-  y_max = zone_breaks[-1]
-) %>%
-  left_join(
-    miss_by_zone %>% transmute(location = Location, avg_ep = avg_ep),
-    by = "location"
-  ) %>%
-  mutate(
-    y_center = unname(location_to_center[location]),
-    avg_ep = if_else(is.na(avg_ep), mean(phase_restarts$points, na.rm = TRUE), avg_ep)
-  ) %>%
-  arrange(y_center)
-
-# Lineout model parameters and bootstrap coefficients
-boot <- readRDS(bootstrap_file)
-point_model <- boot$point_estimate_model
-point_levels <- to_num(point_model$lev)
-
-coef_point <- coef(point_model)
-if (is.null(dim(coef_point))) {
-  coef_point <- matrix(coef_point, nrow = 1)
+# The restart smoother and shape-constrained lineout interpolation follow
+# scripts/04_ep-kick.R and scripts/02_ep-lineout.R in the replication package.
+meter_levels <- unname(location_to_center)
+field_y <- 5:95
+miss_curve <- function(rows) {
+  zone <- aggregate(rows$points, list(location = rows$Location), mean)
+  centers <- unname(location_to_center[zone$location])
+  weights <- as.integer(table(factor(rows$Location, levels = zone$location)))
+  if (length(centers) < 4L) {
+    labels <- cut(field_y, c(0, 5, 22, 40, 50, 60, 78, 95, Inf), labels = zone_names)
+    values <- zone$x[match(as.character(labels), zone$location)]
+    values[is.na(values)] <- mean(rows$points)
+    return(values)
+  }
+  fit <- smooth.spline(centers, zone$x, w = weights, spar = 0.6)
+  predict(fit, pmax(min(centers), pmin(field_y, max(centers))))$y
 }
-coef_point <- unname(coef_point)
-class_rows <- rownames(coef(point_model))
-coef_names <- colnames(coef(point_model))
 
-boot_coefs <- boot$bootstrap_coefficients
+lineout <- readRDS(bootstrap_file)
+model <- lineout$point_estimate_model
+# FMM derivatives are linear in the knot values. Export that fixed operator
+# so the browser can apply R's Hyman slope limiter to any new team matchup.
+slope_weights <- vapply(seq_along(meter_levels), function(i) {
+  basis <- as.numeric(seq_along(meter_levels) == i)
+  splinefun(meter_levels, basis, method = "fmm")(meter_levels, deriv = 1)
+}, numeric(length(meter_levels)))
+
+# These are independent resamplings of the three components, as in the
+# project's joint bootstrap. The published marker below uses its original draws.
 set.seed(20260504)
-max_draws <- min(600L, length(boot_coefs))
-draw_idx <- sort(sample.int(length(boot_coefs), max_draws, replace = FALSE))
-boot_draws <- lapply(draw_idx, function(i) unname(boot_coefs[[i]]))
+draw_ids <- sort(sample.int(length(lineout$bootstrap_coefficients), 600))
+kick_design <- model.matrix(kick_model)
+kick_draws <- lapply(draw_ids, function(i) {
+  rows <- sample.int(nrow(kick_data), replace = TRUE)
+  fit <- glm.fit(kick_design[rows, , drop = FALSE], kick_data$make[rows], family = binomial())
+  restart_rows <- sample.int(nrow(phase_restarts), replace = TRUE)
+  list(coef = unname(fit$coefficients), missEP = miss_curve(phase_restarts[restart_rows, ]))
+})
 
-meter_levels <- c(5, 13.5, 31.0, 45.0, 55.0, 69.0, 86.5, 97.5)
+decision <- readRDS(file.path(source_data_dir, "decision_bootstrap.rds"))
+summarize_draws <- function(x) {
+  list(mean = mean(x), lo = unname(quantile(x, .025)), hi = unname(quantile(x, .975)))
+}
+study <- lapply(seq_along(decision$d_touch), function(i) {
+  d <- decision$delta_ep_boot[, i]
+  list(gain = decision$d_touch[i],
+       lineout = summarize_draws(decision$lineout_ep_boot[, i]),
+       kick = summarize_draws(decision$kicking_boot$kick_ep),
+       delta = summarize_draws(d), favorTouch = mean(d > 0))
+})
 
 payload <- list(
-  generatedAt = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
-  dataSource = list(
-    phase = "seminar/projects/rugby-ep/data/phase_2018-19.csv",
-    kick = "seminar/projects/rugby-ep/data/Goal kicking data.csv",
-    bootstrap = "seminar/projects/rugby-ep/data/bootstrap.rds"
-  ),
-  defaults = list(
-    attackTeam = if ("New Zealand" %in% names(team_strengths)) "New Zealand" else names(team_strengths)[1],
-    defenseTeam = if ("South Africa" %in% names(team_strengths)) "South Africa" else names(team_strengths)[2],
-    x = 35,
-    y = 40,
-    dTouch = 20,
-    cardDiff = 0,
-    lessThan2Min = 0
-  ),
-  controls = list(
-    x = list(min = 0, max = 70, step = 1),
-    y = list(min = 5, max = 95, step = 1),
-    dTouch = list(min = 0, max = 30, step = 1),
-    cardDiff = list(min = -2, max = 2, step = 1)
-  ),
   teams = lapply(seq_len(nrow(team_strengths_df)), function(i) {
-    list(name = team_strengths_df$team[i], strength = unname(team_strengths_df$strength[i]))
+    list(name = team_strengths_df$team[i], strength = team_strengths_df$strength[i])
   }),
+  study = list(x = decision$marker$x, y = decision$marker$y, gain = decision$marker_d_touch,
+               draws = nrow(decision$delta_ep_boot), shifts = study),
   lineout = list(
-    pointLevels = unname(point_levels),
-    classRows = unname(class_rows),
-    coefNames = unname(coef_names),
-    meterLevels = meter_levels,
-    coefPoint = coef_point,
-    coefBootstrap = boot_draws
+    pointLevels = as.numeric(model$lev), coefNames = colnames(coef(model)),
+    meterLevels = meter_levels, slopeWeights = slope_weights,
+    coefBootstrap = lapply(draw_ids, function(i) unname(lineout$bootstrap_coefficients[[i]]))
   ),
-  kick = list(
-    coef = unname(kick_coef),
-    vcov = unname(kick_vcov),
-    missLookup = lapply(seq_len(nrow(miss_lookup)), function(i) {
-      list(
-        location = miss_lookup$location[i],
-        yMin = miss_lookup$y_min[i],
-        yMax = miss_lookup$y_max[i],
-        yCenter = miss_lookup$y_center[i],
-        avgEp = miss_lookup$avg_ep[i]
-      )
-    }),
-    missOverall = mean(phase_restarts$points, na.rm = TRUE)
-  )
+  kick = list(minY = min(field_y), draws = kick_draws)
 )
-
-if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-writeLines(
-  toJSON(payload, auto_unbox = TRUE, digits = 8, pretty = FALSE),
-  out_file,
-  useBytes = TRUE
-)
-
+if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
+writeLines(toJSON(payload, auto_unbox = TRUE, digits = 8), out_file, useBytes = TRUE)
 message("Wrote ", out_file)

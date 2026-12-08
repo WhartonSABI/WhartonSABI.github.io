@@ -5,16 +5,16 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
 ---
 
 <LayoutServerQuality
-  title="NFL Pass Block Ratings"
-  description="Interactive rating trajectories for data-year NFL pass rushers and blockers."
+  title="NFL Pass Protection and Pass Rush Ratings"
+  description="Compare opponent-adjusted weekly ratings for NFL pass rushers and offensive linemen in the 2021 season."
 >
   <header class="hero">
-    <h1>NFL Pass Block Ratings</h1>
-    <p id="subtitle">Interactive rating trajectories for data-year NFL pass rushers and blockers.</p>
+    <h1>NFL Pass Protection and Pass Rush Ratings</h1>
+    <p>How did player ratings change through the 2021 season after accounting for opponents and help from other blockers?</p>
   </header>
 
   <main class="app">
-    <div id="loading">Loading NFL ELO data...</div>
+    <div id="loading">Loading player ratings…</div>
 
     <div id="app" class="sq-app" style="display:none;">
       <div class="controls-row">
@@ -29,16 +29,22 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       </div>
 
       <div class="chart-wrap">
-        <svg id="chart" viewBox="0 0 1020 500" aria-label="NFL ELO chart"></svg>
-        <div class="sq-chart-footnote">Dot size indicates snaps in that game.</div>
+        <h2 id="chart-title"></h2>
+        <p id="chart-description"></p>
+        <div class="sq-chip-row" id="selected-chips" aria-label="Selected players and line colors"></div>
+        <label class="interval-control"><input type="checkbox" id="show-intervals" checked /> Show 95% pointwise intervals</label>
+        <svg id="chart" role="img" aria-labelledby="chart-title" aria-describedby="chart-description"></svg>
+        <p class="sq-chart-footnote">Each week uses eligible matchups through that week and the season’s model settings. Bands show pointwise intervals from 1,000 game-bootstrap draws. Dot size indicates eligible matchup appearances that week.</p>
+        <p id="finding-note"></p>
+        <p id="validation-note" class="sq-chart-footnote"></p>
       </div>
 
       <div class="controls-grid">
         <div class="panel">
           <div class="panel-title">Visible Players (<span id="visible-count">0</span>/10)</div>
-          <div class="sq-chip-row" id="selected-chips"></div>
           <div class="sq-sub-label">Presets</div>
           <div class="sq-btn-row">
+            <button id="btn-leaders" class="sq-btn">Season leaders (3)</button>
             <button id="btn-top5" class="sq-btn">Top 5</button>
             <button id="btn-bottom5" class="sq-btn">Bottom 5</button>
             <button id="btn-risers" class="sq-btn">Top 5 Climbers</button>
@@ -46,11 +52,12 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
             <button id="btn-random5" class="sq-btn">Random 5</button>
             <button id="btn-clear" class="sq-btn ghost">Clear All</button>
           </div>
+          <p class="sq-chart-footnote">Season ranks use Week 18 ratings among players with at least 200 eligible matchups. Climbers and sliders compare Week 8 with Week 18.</p>
         </div>
 
         <div class="panel">
           <div class="panel-title">Add Players</div>
-          <input id="player-search" type="text" placeholder="Search player..." class="search" />
+          <input aria-label="Search eligible players" id="player-search" type="text" placeholder="Search player..." class="search" />
           <div class="list" id="player-list"></div>
         </div>
       </div>
@@ -71,7 +78,7 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       model: 'win',
       role: 'Rusher',
       selected: new Set(),
-      selectedPreset: 'top5',
+      selectedPreset: 'leaders',
       randomPresetKey: '',
       search: '',
     };
@@ -84,6 +91,7 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       chart: document.getElementById('chart'),
       visibleCount: document.getElementById('visible-count'),
       selectedChips: document.getElementById('selected-chips'),
+      leaders: document.getElementById('btn-leaders'),
       top5: document.getElementById('btn-top5'),
       bottom5: document.getElementById('btn-bottom5'),
       random5: document.getElementById('btn-random5'),
@@ -92,14 +100,12 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       clear: document.getElementById('btn-clear'),
       search: document.getElementById('player-search'),
       playerList: document.getElementById('player-list'),
-      subtitle: document.getElementById('subtitle'),
+      chartTitle: document.getElementById('chart-title'),
+      description: document.getElementById('chart-description'),
+      intervals: document.getElementById('show-intervals'),
+      validation: document.getElementById('validation-note'),
+      finding: document.getElementById('finding-note'),
     };
-
-    function updateSubtitle() {
-      const season = DATA?.season;
-      const yearText = season ? `${season}` : 'data-year';
-      el.subtitle.textContent = `Interactive rating trajectories for ${yearText} NFL pass rushers and blockers.`;
-    }
 
     function currentGroup() {
       return DATA.models[state.model].roles[state.role];
@@ -111,6 +117,7 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
         const b = document.createElement('button');
         b.className = `sq-seg-btn ${o.value === value ? 'active' : ''}`;
         b.textContent = o.label;
+        b.setAttribute('aria-pressed', String(o.value === value));
         b.addEventListener('click', () => onSelect(o.value));
         container.appendChild(b);
       });
@@ -120,50 +127,31 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       return [...new Set(names)].sort((a, b) => a.localeCompare(b)).join('|');
     }
 
-    function recurringPlayers() {
-      return currentGroup().players.filter((p) => p.gamesPlayedFinal >= 8);
-    }
-
-    function endSeasonScore(player) {
-      const played = (player.series || []).filter((s) => s.playedThisWeek);
-      if (!played.length) return Number.NEGATIVE_INFINITY;
-      return played[played.length - 1].score;
-    }
-
     function computePresetSets() {
-      const recurring = recurringPlayers();
-      const top5 = [...recurring].sort((a, b) => endSeasonScore(b) - endSeasonScore(a)).slice(0, 5).map((p) => p.name);
-      const bottom5 = [...recurring].sort((a, b) => endSeasonScore(a) - endSeasonScore(b)).slice(0, 5).map((p) => p.name);
-      const top5Climbers = [...recurring]
-        .map((p) => {
-          const played = (p.series || []).filter((s) => s.playedThisWeek);
-          const game8 = played.find((s) => s.gamesPlayed === 8);
-          const end = played[played.length - 1];
-          if (!game8 || !end) return null;
-          return { name: p.name, delta: end.score - game8.score };
-        })
-        .filter(Boolean)
-        .sort((a, b) => b.delta - a.delta)
-        .slice(0, 5)
-        .map((p) => p.name);
-      const top5Sliders = [...recurring]
-        .map((p) => {
-          const played = (p.series || []).filter((s) => s.playedThisWeek);
-          const game8 = played.find((s) => s.gamesPlayed === 8);
-          const end = played[played.length - 1];
-          if (!game8 || !end) return null;
-          return { name: p.name, delta: end.score - game8.score };
-        })
-        .filter(Boolean)
-        .sort((a, b) => a.delta - b.delta)
-        .slice(0, 5)
-        .map((p) => p.name);
-      return { top5, bottom5, top5Climbers, top5Sliders };
+      const players = currentGroup().players; // Sorted by the published season rank.
+      const increasesAreBetter = state.model === 'win' || state.role === 'Rusher';
+      const changes = [];
+      for (const player of players) {
+        const week8 = player.series.find((point) => point.week === 8);
+        const last = player.series.at(-1);
+        if (!week8 || last.week !== 18) continue;
+        const difference = last.score - week8.score;
+        changes.push({ name: player.name, gain: increasesAreBetter ? difference : -difference });
+      }
+      changes.sort((a, b) => b.gain - a.gain);
+      return {
+        leaders: players.slice(0, 3).map((p) => p.name),
+        top5: players.slice(0, 5).map((p) => p.name),
+        bottom5: players.slice(-5).reverse().map((p) => p.name),
+        top5Climbers: changes.slice(0, 5).map((p) => p.name),
+        top5Sliders: changes.slice(-5).reverse().map((p) => p.name),
+      };
     }
 
     function detectPreset() {
       const currentKey = selectionKey([...state.selected]);
       const preset = computePresetSets();
+      if (currentKey === selectionKey(preset.leaders)) return 'leaders';
       if (currentKey === selectionKey(preset.top5)) return 'top5';
       if (currentKey === selectionKey(preset.bottom5)) return 'bottom5';
       if (currentKey === selectionKey(preset.top5Climbers)) return 'risers';
@@ -174,13 +162,17 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
 
     function renderPresetButtons() {
       const map = {
+        leaders: el.leaders,
         top5: el.top5,
         bottom5: el.bottom5,
         risers: el.risers,
         fallers: el.fallers,
         random5: el.random5,
       };
-      Object.entries(map).forEach(([id, node]) => node.classList.toggle('active', id === state.selectedPreset));
+      Object.entries(map).forEach(([id, node]) => {
+        node.classList.toggle('active', id === state.selectedPreset);
+        node.setAttribute('aria-pressed', String(id === state.selectedPreset));
+      });
     }
 
     function applySelection(names, presetId = '') {
@@ -189,8 +181,8 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       render();
     }
 
-    function resetToTop5() {
-      applySelection(computePresetSets().top5, 'top5');
+    function resetToLeaders() {
+      applySelection(computePresetSets().leaders, 'leaders');
     }
 
     function setBottom5() {
@@ -198,7 +190,7 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
     }
 
     function setRandom5() {
-      const candidates = [...recurringPlayers()].map((p) => p.name);
+      const candidates = currentGroup().players.map((p) => p.name);
       for (let i = candidates.length - 1; i > 0; i -= 1) {
         const j = Math.floor(Math.random() * (i + 1));
         [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
@@ -213,27 +205,10 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       applySelection(desc ? preset.top5Climbers : preset.top5Sliders, desc ? 'risers' : 'fallers');
     }
 
-    function pickNiceStep(target, candidates) {
-      for (const c of candidates) {
-        if (c >= target) return c;
-      }
-      return candidates[candidates.length - 1];
-    }
-
-    function buildTicks(minVal, maxVal) {
-      const span = Math.max(1e-6, maxVal - minVal);
-      const targetStep = span / 6;
-      const steps = [0.05, 0.1, 0.15, 0.2, 0.25, 0.5, 1];
-      const step = pickNiceStep(targetStep, steps);
-      const tickMin = Math.floor(minVal / step) * step;
-      const tickMax = Math.ceil(maxVal / step) * step;
-      const ticks = [];
-
-      for (let y = tickMin; y <= tickMax + step * 0.001; y += step) {
-        ticks.push(Number(y.toFixed(6)));
-      }
-
-      return { ticks };
+    function buildTicks(span) {
+      const target = span / 5;
+      const scale = 10 ** Math.floor(Math.log10(target));
+      return [1, 2, 5, 10].map((value) => value * scale).find((value) => value >= target);
     }
 
     function selectedPlayers() {
@@ -248,75 +223,94 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       return map;
     }
 
-    function gameLabel(n) {
-      return `${n} ${n === 1 ? 'game' : 'games'}`;
+    function renderExplanation() {
+      const early = state.model === 'win';
+      const rusher = state.role === 'Rusher';
+      const players = rusher ? 'Pass rushers' : 'Offensive linemen';
+      el.chartTitle.textContent = `${players} · ${early ? 'Early matchup strength' : 'Full-play disruption'}`;
+      el.description.textContent = early
+        ? 'The model rates wins and losses within 2.5 seconds of the snap. Zero is the average fitted strength for the role. Higher is better.'
+        : `The model weights losses, wins, recorded pressures and sacks by their association with offensive expected points added. A sack has weight 1. ${rusher ? 'Higher means more disruption produced.' : 'Lower means less disruption allowed.'}`;
+      const finding = {
+        win: {
+          Rusher: 'Aaron Donald overtook Myles Garrett in estimated early strength by Week 12 and finished the season first.',
+          Blocker: 'Kevin Zeitler finished first in early protection strength. Across resampled games, his 95% rank interval ran from first to twentieth among 177 linemen.',
+        },
+        severity: {
+          Rusher: 'Micah Parsons’ expected disruption rose from 0.029 to 0.042 between Weeks 8 and 10, while his early matchup strength stayed near 0.75.',
+          Blocker: 'Dion Dawkins allowed the least estimated full-play disruption. He ranked 40th in early matchup strength among the same 177 linemen.',
+        },
+      };
+      el.finding.textContent = finding[state.model][state.role];
+      const comparison = DATA.models[state.model].validation;
+      el.validation.textContent = `In ${comparison.games} held-out games in Weeks 16–18, the ${early ? 'early' : 'full-play'} model reduced log loss by ${comparison.reduction.toFixed(1)}% against a smoothed historical matchup baseline (95% game-bootstrap interval ${comparison.lower.toFixed(1)}–${comparison.upper.toFixed(1)}%).`;
     }
 
     function drawChart(players) {
       const svg = el.chart;
-      const W = 1020;
-      const H = 500;
-      const m = { t: 30, r: 30, b: 64, l: 72 };
-      const iw = W - m.l - m.r;
-      const ih = H - m.t - m.b;
-
-      const points = players.flatMap((p) =>
-        p.series.filter((s) => s.playedThisWeek).map((s) => ({ ...s, player: p.name })),
-      );
+      const W = Math.max(280, Math.round(svg.getBoundingClientRect().width) || 900);
+      const H = W < 560 ? 320 : 420;
+      const m = { t: 26, r: 20, b: 50, l: 55 };
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      const points = players.flatMap((p) => p.series);
       if (!points.length) {
-        svg.innerHTML = `<text x="510" y="260" text-anchor="middle" fill="#5d6470" font-size="20">Add players to draw trajectories</text>`;
+        svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#5d6470">Add players to draw trajectories</text>`;
         return;
       }
 
-      const xs = points.map((p) => p.gamesPlayed);
-      const ys = points.map((p) => p.score);
-      const xMin = Math.min(...xs);
-      const xMax = Math.max(...xs);
-      let yMin = Math.min(...ys);
-      let yMax = Math.max(...ys);
-      const pad = (yMax - yMin || 1) * 0.08;
-      yMin -= pad;
-      yMax += pad;
-      const { ticks } = buildTicks(yMin, yMax);
-      const visibleTicks = ticks.filter((y) => y >= yMin - 1e-9 && y <= yMax + 1e-9);
-
-      const sx = (x) => m.l + ((x - xMin) / Math.max(1, xMax - xMin)) * iw;
-      const sy = (y) => m.t + (1 - ((y - yMin) / Math.max(1e-6, yMax - yMin))) * ih;
-
+      const withIntervals = el.intervals.checked;
+      const ys = points.flatMap((point) => withIntervals && Number.isFinite(point.lower)
+        ? [point.score, point.lower, point.upper] : [point.score]);
+      const min = Math.min(...ys), max = Math.max(...ys);
+      const pad = (max - min || 0.02) * 0.08;
+      const yMin = min - pad, yMax = max + pad;
+      const step = buildTicks(yMax - yMin);
+      const sx = (week) => m.l + ((week - 1) / 17) * (W - m.l - m.r);
+      const sy = (y) => m.t + ((yMax - y) / (yMax - yMin)) * (H - m.t - m.b);
       const axis = [];
-      for (const y of visibleTicks) {
-        const py = sy(y);
-        axis.push(`<line x1="${m.l}" y1="${py}" x2="${W - m.r}" y2="${py}" stroke="#e7ebf3" />`);
-        axis.push(`<text x="${m.l - 10}" y="${py + 4}" text-anchor="end" fill="#4a5464" font-size="12">${y.toFixed(2)}</text>`);
+      for (let k = Math.ceil(yMin / step); k <= Math.floor(yMax / step); k++) {
+        const y = k * step;
+        axis.push(`<line x1="${m.l}" y1="${sy(y)}" x2="${W - m.r}" y2="${sy(y)}" stroke="${k === 0 ? '#97a5b9' : '#e7ebf3'}" />
+          <text x="${m.l - 7}" y="${sy(y) + 4}" text-anchor="end">${y.toFixed(state.model === 'win' ? 1 : 3)}</text>`);
       }
-
-      const xTicks = [...new Set(points.map((p) => p.gamesPlayed))].sort((a, b) => a - b);
-      const xAxis = xTicks.map((x) => `<text x="${sx(x)}" y="${H - m.b + 24}" text-anchor="middle" fill="#4a5464" font-size="12">${x}</text>`);
+      const xTicks = W < 600 ? [1, 4, 8, 12, 16, 18] : Array.from({ length: 18 }, (_, index) => index + 1);
+      for (const week of xTicks) axis.push(`<text x="${sx(week)}" y="${H - m.b + 18}" text-anchor="middle">${week}</text>`);
 
       const colors = colorByName(players);
-      const lines = players.map((p) => {
-        const color = colors.get(p.name) || palette[0];
-        const sorted = [...p.series]
-          .filter((s) => s.playedThisWeek)
-          .sort((a, b) => a.gamesPlayed - b.gamesPlayed);
-        if (!sorted.length) return '';
-        const d = sorted.map((s, i) => `${i === 0 ? 'M' : 'L'} ${sx(s.gamesPlayed)} ${sy(s.score)}`).join(' ');
-        const circles = sorted.map((s) => {
-          const r = Math.max(3, Math.min(11, 2 + Math.sqrt(Math.max(0, s.snapsInGame || 0)) * 0.6));
-          const label = `${p.name} | Games ${s.gamesPlayed} | Snaps ${s.snapsInGame || 0} | Score ${s.score.toFixed(3)}`;
-          return `<circle cx="${sx(s.gamesPlayed)}" cy="${sy(s.score)}" r="${r}" fill="${color}" opacity="0.9"><title>${label}</title></circle>`;
-        }).join('');
-        return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" />${circles}`;
-      });
-
-      svg.innerHTML = `
-        <rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff" rx="14" />
-        ${axis.join('')}
-        <line x1="${m.l}" y1="${H - m.b}" x2="${W - m.r}" y2="${H - m.b}" stroke="#bfc9db" />
-        <line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${H - m.b}" stroke="#bfc9db" />
-        ${xAxis.join('')}
-        ${lines.join('')}
-      `;
+      const bands = [];
+      const lines = [];
+      for (const player of players) {
+        const color = colors.get(player.name);
+        const coords = (p, key) => `${sx(p.week)},${sy(p[key])}`;
+        if (withIntervals) {
+          let segment = [];
+          const endBand = () => {
+            if (segment.length) {
+              const upper = segment.map((p) => coords(p, 'upper'));
+              const lower = [...segment].reverse().map((p) => coords(p, 'lower'));
+              bands.push(`<polygon points="${upper.concat(lower).join(' ')}" fill="${color}" opacity="0.12" />`);
+            }
+            segment = [];
+          };
+          for (const point of player.series) {
+            if (Number.isFinite(point.lower) && Number.isFinite(point.upper)) segment.push(point);
+            else endBand();
+          }
+          endBand();
+        }
+        lines.push(`<polyline points="${player.series.map((p) => coords(p, 'score')).join(' ')}" fill="none" stroke="${color}" stroke-width="2.3"/>`);
+        let previousCount = 0;
+        for (const point of player.series) {
+          const appearances = point.matchups - previousCount;
+          previousCount = point.matchups;
+          const radius = Math.min(5, 1 + Math.sqrt(appearances) * 0.45);
+          const interval = Number.isFinite(point.lower) ? ` · 95% interval [${point.lower.toFixed(3)}, ${point.upper.toFixed(3)}]` : '';
+          const label = `${player.name} · Week ${point.week} · Rating ${point.score.toFixed(3)}${interval} · ${appearances} matchups this week`;
+          lines.push(`<circle cx="${sx(point.week)}" cy="${sy(point.score)}" r="${radius}" fill="${color}"><title>${label}</title></circle>`);
+        }
+      }
+      svg.innerHTML = `${axis.join('')}${bands.join('')}${lines.join('')}
+        <text x="${W/2}" y="${H - 7}" text-anchor="middle">Regular-season week</text>`;
     }
 
     function renderSelectedChips() {
@@ -332,6 +326,7 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
         chip.style.borderColor = `${color}66`;
         chip.style.backgroundColor = `${color}22`;
         chip.style.color = color;
+        chip.setAttribute('aria-label', `Remove ${p.name}`);
         chip.innerHTML = `<span class="sq-swatch" style="background:${color}"></span><span class="sq-chip-name">${p.name}</span><span class="sq-chip-x">×</span>`;
         chip.addEventListener('click', () => {
           state.selected.delete(p.name);
@@ -355,8 +350,7 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
 
         const info = document.createElement('div');
         info.className = 'player-info';
-        const totalSnaps = (p.series || []).reduce((sum, s) => sum + (s.snapsInGame || 0), 0);
-        info.innerHTML = `<strong>${p.name}</strong><span>${gameLabel(p.gamesPlayedFinal)} · ${totalSnaps} snaps</span>`;
+        info.innerHTML = `<strong>${p.name}</strong><span>Season rank ${p.seasonRank} · ${p.matchups} matchups</span>`;
 
         const add = document.createElement('button');
         add.className = 'sq-add-btn';
@@ -375,21 +369,21 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
 
     function renderSegs() {
       setupSeg(el.modelSeg, [
-        { value: 'win', label: 'Pass Block Win/Loss' },
-        { value: 'severity', label: 'Outcome Severity' },
+        { value: 'win', label: 'Early matchup strength' },
+        { value: 'severity', label: 'Full-play disruption' },
       ], state.model, (next) => {
         if (state.model === next) return;
         state.model = next;
-        resetToTop5();
+        resetToLeaders();
       });
 
       setupSeg(el.roleSeg, [
-        { value: 'Blocker', label: 'Blockers' },
+        { value: 'Blocker', label: 'Offensive linemen' },
         { value: 'Rusher', label: 'Rushers' },
       ], state.role, (next) => {
         if (state.role === next) return;
         state.role = next;
-        resetToTop5();
+        resetToLeaders();
       });
     }
 
@@ -399,10 +393,17 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       renderPresetButtons();
       renderSelectedChips();
       renderPlayerList();
+      renderExplanation();
       drawChart(selectedPlayers());
     }
 
-    el.top5.addEventListener('click', () => resetToTop5());
+    el.leaders.addEventListener('click', resetToLeaders);
+    el.top5.addEventListener('click', () => applySelection(computePresetSets().top5, 'top5'));
+    el.intervals.addEventListener('change', () => drawChart(selectedPlayers()));
+    const chartObserver = new ResizeObserver(() => {
+      if (DATA) drawChart(selectedPlayers());
+    });
+    chartObserver.observe(el.chart.parentElement);
     el.bottom5.addEventListener('click', () => setBottom5());
     el.random5.addEventListener('click', () => setRandom5());
     el.risers.addEventListener('click', () => setClimbers(true));
@@ -420,13 +421,12 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
       .then((r) => r.json())
       .then((data) => {
         DATA = data;
-        updateSubtitle();
-        resetToTop5();
         el.loading.style.display = 'none';
         el.app.style.display = 'block';
+        resetToLeaders();
       })
       .catch(() => {
-        el.loading.textContent = 'Failed to load NFL ELO data.';
+        el.loading.textContent = 'Failed to load player ratings.';
       });
   </script>
 
@@ -438,6 +438,13 @@ const dataUrl = `${import.meta.env.BASE_URL}nfl-elo/data.json`;
     .control-card, .panel, .chart-wrap { border: 1px solid #dce3ef; border-radius: 14px; background: #fff; box-shadow: 0 8px 18px rgba(12, 35, 66, 0.06); }
     .control-card { padding: 0.72rem; }
     .chart-wrap { padding: 0.8rem; }
+    #chart-title { margin: 0 0 .3rem; font-size: 1.2rem; }
+    #chart-description, #finding-note { margin: 0 0 .6rem; line-height: 1.5; }
+    #finding-note { margin-top: .6rem; font-weight: 600; }
+    #selected-chips { margin-bottom: .5rem; }
+    .interval-control { display: inline-flex; align-items: center; gap: .3rem; margin-bottom: .5rem; }
+    #chart text { fill: #42546a; font: 12px var(--sq-font); }
+    .sq-chart-footnote { line-height: 1.55; }
     .panel { padding: 0.7rem; }
     .label { color: #4d5768; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.01em; margin-bottom: 0.5rem; }
     .sq-seg { display: flex; gap: 0.5rem; flex-wrap: wrap; }

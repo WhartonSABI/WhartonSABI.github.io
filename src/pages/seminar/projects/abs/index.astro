@@ -7,24 +7,24 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
 
 <Layout
   title="MLB ABS Challenge Decisions"
-  description="An interactive look at the run value gained, missed, and lost to challenge inventory in MLB's 2026 ABS system."
+  description="Compare a run-value challenge policy with observed MLB decisions in 983 post-break games, then explore the calls by club, player, and situation."
 >
   <Nav />
   <main class="abs-dashboard">
     <header class="abs-hero">
       <div class="abs-wrap">
         <p class="eyebrow">WSABI Research · 2026 MLB regular season</p>
-        <h1>The value of an ABS challenge</h1>
+        <h1>When should a player challenge a call?</h1>
         <p class="dek">
-          What clubs gained by overturning calls, what they left on the table,
-          and what disappeared after their challenge inventory reached zero.
+          An overturned third strike can keep an inning alive. Overturning a first-pitch strike might only move the count to 1–0. How sure should a player be before risking a challenge on either call?
         </p>
-        <p class="snapshot">Frozen through July 19 · 1,490 completed games</p>
+        <p class="snapshot">2026 regular season · Developed on 1,442 games · Evaluated on 983 games after the All-Star break</p>
       </div>
     </header>
 
     <nav class="section-nav" aria-label="Dashboard sections">
       <div class="abs-wrap nav-row">
+        <a href="#policy">Policy</a>
         <a href="#league">League</a>
         <a href="#teams">Teams</a>
         <a href="#players">Players</a>
@@ -38,12 +38,50 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       <div id="abs-error" class="error-state" hidden>Dashboard data could not be loaded.</div>
 
       <div id="abs-app" hidden>
+        <section id="policy" class="dashboard-section">
+          <div class="section-heading"><div>
+            <h2>A lower overturn rate can recover more runs</h2>
+            <p>The model weighs the runs at stake against the chance that a failed review will cost a team a better opportunity later. We compared its decisions with players’ actual choices on the same recorded pitches.</p>
+          </div></div>
+          <div class="visual-grid two-up">
+            <article class="visual-block">
+              <div class="visual-title"><h3>Correction runs recovered per game</h3>
+                <p>Run values include both teams. Switch roles to see where the gain came from.</p></div>
+              <label class="dimension-control">Opportunities
+                <select id="policy-role"><option value="combined">Offense and defense</option><option value="offense">Offense</option><option value="defense">Defense</option></select>
+              </label>
+              <div id="policy-comparison" aria-live="polite"></div>
+              <p class="chart-footnote">The 95% interval resamples whole games in pairs, holding the fitted policy fixed. Subsequent pitches and game states follow the recorded sequence.</p>
+            </article>
+            <article class="visual-block">
+              <div class="visual-title"><h3>Which reviews were worth taking?</h3>
+                <p>The policy challenges more often. Its successful reviews also tend to be worth more runs.</p></div>
+              <table class="leaderboard-table"><thead><tr><th scope="col">Per game, both teams</th><th scope="col" class="numeric">Observed</th><th scope="col" class="numeric">Policy</th></tr></thead><tbody id="policy-metrics"></tbody></table>
+              <p class="chart-footnote">The overturn rate is the share of challenges won. Correction runs measure how much an overturned call changes expected scoring in that half-inning.</p>
+            </article>
+            <article class="visual-block">
+              <div class="visual-title"><h3>How certain should a player be?</h3>
+                <p>Minimum probability of an overturn to justify a challenge worth 0.10 runs, with no outs. Keeping a team’s last challenge has more value early in the game.</p></div>
+              <label class="dimension-control">Home team
+                <select id="inventory-role"><option value="offense">Batting · bottom half</option><option value="defense">Fielding · top half</option></select>
+              </label>
+              <div class="line-key"><span>One challenge left</span><span>Two left</span></div>
+              <div class="chart-wrap"><svg id="inventory-chart" role="img" aria-label="Required overturn probability by inning and remaining challenges"></svg></div>
+              <p class="chart-footnote" id="inventory-summary" aria-live="polite"></p>
+            </article>
+            <article class="visual-block">
+              <div class="visual-title"><h3>Two first-inning calls</h3>
+                <p>Starling Marte took a third strike with two on. Nathaniel Lowe successfully challenged a first-pitch strike with the bases empty. Both had two outs and two challenges left.</p></div>
+              <table class="leaderboard-table"><thead><tr><th scope="col">Decision</th><th scope="col" class="numeric">Marte</th><th scope="col" class="numeric">Lowe</th></tr></thead><tbody id="policy-cases"></tbody></table>
+              <p class="chart-footnote">The model allows players to misjudge the pitch location. The challenge frequency averages over possible impressions of each tracked pitch.</p>
+            </article>
+          </div>
+        </section>
         <section id="league" class="dashboard-section">
           <div class="section-heading">
-            <p class="section-number">01</p>
             <div>
-              <h2>The league-wide answer</h2>
-              <p>Most uncorrected value was lost by choosing not to challenge, not by running out.</p>
+              <h2>What happened on the field?</h2>
+              <p>The following views describe the recorded decisions and the calls teams passed up in the same post-break sample. RE denotes expected runs.</p>
             </div>
           </div>
 
@@ -70,18 +108,11 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
             </article>
           </div>
 
-          <div class="league-answer">
-            <div>
-              <span class="answer-label">The decision gap</span>
-              <strong id="decision-gap">&mdash;</strong>
-            </div>
-            <p id="decision-gap-text"></p>
-          </div>
 
           <div class="visual-grid two-up">
             <article class="visual-block">
               <div class="visual-title">
-                <h3>Run value: corrected versus left uncorrected</h3>
+                <h3>Run value of corrected and uncorrected calls</h3>
                 <p>Immediate RE from the affected team's perspective.</p>
               </div>
               <div class="chart-wrap" id="value-chart-wrap">
@@ -96,20 +127,15 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                 <p>Geometry-inferred wrong calls, including those that were never challenged.</p>
               </div>
               <div class="flow-visual" id="opportunity-flow" aria-label="Allocation of correctable opportunities"></div>
-              <div class="benchmark-note">
-                <strong id="inventory-benchmark">&mdash;</strong>
-                <span>modeled failed-challenge inventory cost, versus the larger realized value encountered at zero.</span>
-              </div>
             </article>
           </div>
         </section>
 
         <section id="teams" class="dashboard-section">
           <div class="section-heading">
-            <p class="section-number">02</p>
             <div>
               <h2>Teams</h2>
-              <p>Separate the quality of actual challenges from the value a club never tried to recover.</p>
+              <p>Compare the runs each club recovered with the value of correctable calls it passed up or encountered with no challenges left.</p>
             </div>
           </div>
 
@@ -122,7 +148,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                 <option value="totalForgoneRe">Total uncorrected RE</option>
                 <option value="outRe">Out-of-challenges RE</option>
                 <option value="missedRe">Missed-with-inventory RE</option>
-                <option value="netRe">Net challenge RE</option>
+                <option value="recoveredRe">Correction runs recovered</option>
               </select>
             </label>
           </div>
@@ -140,7 +166,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
             <article class="visual-block">
               <div class="visual-title">
                 <h3>Potential RE left uncorrected</h3>
-                <p>Blue: challenge available. Red: no inventory.</p>
+                <p>Blue shows calls passed up with a challenge available. Red shows calls at zero inventory.</p>
               </div>
               <div class="chart-wrap tall-wrap" id="team-loss-wrap">
                 <svg id="team-loss-chart" role="img" aria-label="Potential run value left uncorrected by all MLB teams"></svg>
@@ -151,7 +177,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
             <article class="visual-block">
               <div class="visual-title">
                 <h3>Challenge return versus forgone value</h3>
-                <p>Right is more value gained. Up is more value left uncorrected. Point size is attempts.</p>
+                <p>Clubs farther right recovered more runs. Clubs higher up saw more value go uncorrected. Larger circles indicate more challenges.</p>
               </div>
               <div class="chart-wrap" id="team-scatter-wrap">
                 <svg id="team-scatter" role="img" aria-label="Team challenge value versus potential uncorrected run value"></svg>
@@ -164,10 +190,9 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
 
         <section id="players" class="dashboard-section">
           <div class="section-heading">
-            <p class="section-number">03</p>
             <div>
               <h2>Players</h2>
-              <p>Catchers supplied the volume; individual leaderboards reveal who converted it into runs.</p>
+              <p>Explore how often catchers, batters, and pitchers challenged, how often they won, and how much those overturns were worth.</p>
             </div>
           </div>
 
@@ -175,7 +200,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
             <article class="visual-block">
               <div class="visual-title">
                 <h3>Challenge performance by role</h3>
-                <p>Official attempts, success rate, and net immediate RE.</p>
+                <p>Recorded attempts, overturn rate, and correction runs recovered.</p>
               </div>
               <div id="role-comparison" class="role-comparison"></div>
             </article>
@@ -183,7 +208,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
             <article class="visual-block">
               <div class="visual-title">
                 <h3>Volume and accuracy</h3>
-                <p>Each point is a player. Filters protect success-rate comparisons from tiny samples.</p>
+                <p>Each point is a player in the selected role. Choose a minimum number of attempts to compare players with similar experience.</p>
               </div>
               <div class="player-controls">
                 <label for="player-role">Role
@@ -196,6 +221,8 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                 </label>
                 <label for="player-min">Minimum attempts
                   <select id="player-min">
+                    <option value="1">1</option>
+                    <option value="5">5</option>
                     <option value="10">10</option>
                     <option value="20" selected>20</option>
                     <option value="40">40</option>
@@ -214,11 +241,11 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
             <div class="visual-title leaderboard-title">
               <div>
                 <h3>Player leaderboard</h3>
-                <p id="leaderboard-caption">Net challenge RE, official Savant publication set.</p>
+                <p id="leaderboard-caption">Ranked by correction runs recovered in post-break games.</p>
               </div>
               <label for="player-ranking">Rank by
                 <select id="player-ranking">
-                  <option value="netRe">Net run value</option>
+                  <option value="recoveredRe">Correction runs recovered</option>
                   <option value="successRate">Success rate</option>
                   <option value="attempts">Attempts</option>
                 </select>
@@ -232,7 +259,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                     <th>Role</th>
                     <th class="numeric">Attempts</th>
                     <th class="numeric">Success</th>
-                    <th class="numeric">Net RE</th>
+                    <th class="numeric">Recovered RE</th>
                   </tr>
                 </thead>
                 <tbody id="player-table-body"></tbody>
@@ -243,7 +270,6 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
 
         <section id="situations" class="dashboard-section">
           <div class="section-heading">
-            <p class="section-number">04</p>
             <div>
               <h2>Situations</h2>
               <p>The value of a missed decision changes sharply with count, inning, and game state.</p>
@@ -266,7 +292,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                   <div id="count-out" class="count-heatmap" aria-label="Out-of-challenges run value by count"></div>
                 </div>
               </div>
-              <p class="chart-footnote">A 3&ndash;2 mistake costs about 0.56 RE on average; 0&ndash;0 leads in total only because it is far more common.</p>
+              <p class="chart-footnote">Cell totals reflect both the number of calls and the run value of correcting each one.</p>
             </article>
 
             <article class="visual-block">
@@ -274,6 +300,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                 <h3>When zero inventory starts to hurt</h3>
                 <p>Potential RE by inning. Extra innings are grouped as 10+ after replenishment.</p>
               </div>
+              <div class="line-key opportunity-key"><span>Challenge available</span><span>No challenges left</span></div>
               <div class="chart-wrap" id="inning-wrap">
                 <svg id="inning-chart" role="img" aria-label="Potential run value lost by inning and challenge availability"></svg>
                 <div class="chart-tooltip" aria-hidden="true"></div>
@@ -296,6 +323,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
                   <option value="side">Offense / defense</option>
                 </select>
               </label>
+              <div class="line-key opportunity-key"><span>Challenge available</span><span>No challenges left</span></div>
               <div class="chart-wrap" id="situation-wrap">
                 <svg id="situation-chart" role="img" aria-label="Potential run value lost by game situation"></svg>
                 <div class="chart-tooltip" aria-hidden="true"></div>
@@ -305,7 +333,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
             <article class="visual-block">
               <div class="visual-title">
                 <h3>Where uncorrected calls lived</h3>
-                <p>Pitch height is normalized to each batter's zone; the outline is the ABS rectangle.</p>
+                <p>Bins locate the center of each pitch relative to the batter’s zone. The outline marks the 17-inch-wide zone. A ball touching its edge or corner can count as a strike even when its center falls outside. Darker bins contain more calls within each panel.</p>
               </div>
               <div class="zone-pair">
                 <div>
@@ -323,31 +351,30 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
 
         <section id="methods" class="dashboard-section methods-section">
           <div class="section-heading">
-            <p class="section-number">05</p>
             <div>
               <h2>What these numbers mean</h2>
-              <p>The dashboard separates observed rulings from geometry-based counterfactuals.</p>
+              <p>The policy uses information available to the player at decision time. Pitch tracking helps evaluate what that choice was worth.</p>
             </div>
           </div>
           <div class="methods-grid">
             <div>
               <h3>Observed challenge results</h3>
-              <p>Overturned and upheld outcomes come from explicit MLB review records and match Savant's official analytical set.</p>
+              <p>The game feed records whether each review succeeded. For each overturn, a run-expectancy model trained on 2023–2025 pitches compares the outcomes of the ball and strike rulings.</p>
             </div>
             <div>
               <h3>Missed with inventory</h3>
-              <p>A wrong adverse call inferred from validated ABS geometry when the team still had at least one challenge but did not use it.</p>
+              <p>Public tracking places the pitch on the other side of the ABS boundary from the umpire’s call. The team had a challenge available and passed.</p>
             </div>
             <div>
               <h3>Out of challenges</h3>
-              <p>A wrong adverse call encountered at reconstructed zero inventory. It is potential correctable value, not a claim that every pitch would have been challenged.</p>
+              <p>A call that appears correctable from tracking occurred after the team had used its last challenge. The total shows how much those calls were worth if overturned.</p>
             </div>
             <div>
               <h3>Inventory cost</h3>
-              <p>The smaller modeled cost of a failed challenge accounts for the chance that a future correctable pitch would actually be recognized and challenged.</p>
+              <p>The team shares its remaining challenges across batting and fielding. Dynamic programming estimates how much future correction value it loses by spending one.</p>
             </div>
           </div>
-          <p class="methods-footer">219,405 called pitches · 99.893% geometry coverage · zero unresolved published challenges · 50-event stratified audit</p>
+          <p class="methods-footer">143,126 eligible pitches · July 16–September 27, 2026 · <a href="https://arxiv.org/abs/2610.39452">Read the paper</a> · <a href="https://github.com/WhartonSABI/abs/tree/main/results">Analysis and results</a></p>
         </section>
       </div>
     </div>
@@ -372,10 +399,8 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     let selectedTeam = 'WSH';
 
     const fmt1 = (value) => Number(value).toFixed(1);
-    const fmt2 = (value) => Number(value).toFixed(2);
     const pct = (value, digits = 1) => `${(Number(value) * 100).toFixed(digits)}%`;
     const comma = (value) => Number(value).toLocaleString('en-US');
-    const signed = (value, digits = 1) => `${Number(value) > 0 ? '+' : ''}${Number(value).toFixed(digits)}`;
     const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 
     function svgNode(name, attributes = {}, text = null) {
@@ -426,6 +451,12 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     }
 
     function addHover(wrapper, target, html) {
+      target.setAttribute('tabindex', '0');
+      const label = document.createElement('span');
+      label.innerHTML = html.replace(/<br>/g, ', ');
+      target.setAttribute('aria-label', label.textContent);
+      target.addEventListener('focus', () => showTooltip(wrapper, target, html));
+      target.addEventListener('blur', () => hideTooltip(wrapper));
       target.addEventListener('mouseenter', () => showTooltip(wrapper, target, html));
       target.addEventListener('mouseleave', () => hideTooltip(wrapper));
     }
@@ -438,14 +469,9 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       document.getElementById('kpi-missed-note').textContent = `${comma(m.missedCount)} correctable calls passed`;
       document.getElementById('kpi-out').textContent = `${fmt1(m.outRe)} RE`;
       document.getElementById('kpi-out-note').textContent = `${comma(m.outCount)} correctable calls at zero`;
-      document.getElementById('kpi-success').textContent = pct(m.successRate);
+      document.getElementById('kpi-success').textContent = pct(m.overturns / m.officialAttempts);
       document.getElementById('kpi-success-note').textContent = `${comma(m.overturns)} of ${comma(m.officialAttempts)} official attempts`;
 
-      document.getElementById('decision-gap').textContent = `${pct(1 - m.outForgoneReShare, 1)} vs ${pct(m.outForgoneReShare, 1)}`;
-      document.getElementById('decision-gap-text').textContent =
-        `${pct(1 - m.outForgoneReShare, 1)} of uncorrected potential RE came while a challenge was still available. ` +
-        `Only ${pct(m.outForgoneReShare, 1)} came after inventory reached zero.`;
-      document.getElementById('inventory-benchmark').textContent = `${fmt1(m.failedInventoryRe)} RE`;
     }
 
     function renderValueChart() {
@@ -456,7 +482,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       setupSvg(svg, width, height);
       const margin = { top: 16, right: 62, bottom: 36, left: width < 430 ? 112 : 150 };
       const data = [
-        { label: 'Corrected', value: DATA.meta.actualGrossRe, color: COLORS.blue, note: 'Gross RE gained by official overturns' },
+        { label: 'Corrected', value: DATA.meta.actualGrossRe, color: COLORS.blue, note: 'Run value recovered by observed overturns' },
         { label: 'Missed available', value: DATA.meta.missedRe, color: COLORS.blue2, note: 'Potential RE on wrong calls passed with inventory' },
         { label: 'At zero', value: DATA.meta.outRe, color: COLORS.red, note: 'Potential RE encountered with no inventory' }
       ];
@@ -525,12 +551,12 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       if (!team) return;
       document.getElementById('selected-team-name').textContent = team.team;
       document.getElementById('selected-team-grid').innerHTML = [
-        ['Net challenge RE', fmt1(team.netRe)],
+        ['Correction runs recovered', fmt1(team.recoveredRe)],
         ['Official success', pct(team.successRate)],
         ['Missed available', `${fmt1(team.missedRe)} RE`],
         ['At zero', `${fmt1(team.outRe)} RE`],
         ['Attempts', comma(team.attempts)],
-        ['Adjusted activity', `${signed(team.challengeResidual, 1)} attempts`]
+        ['Games', comma(team.games)]
       ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('');
       const outRank = [...DATA.teams].sort((a, b) => b.outRe - a.outRe).findIndex((d) => d.team === team.team) + 1;
       const missedRank = [...DATA.teams].sort((a, b) => b.missedRe - a.missedRe).findIndex((d) => d.team === team.team) + 1;
@@ -589,17 +615,17 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       const height = width < 500 ? 420 : 500;
       setupSvg(svg, width, height);
       const margin = { top: 22, right: 24, bottom: 48, left: 52 };
-      const xExtent = [Math.min(...DATA.teams.map((d) => d.netRe)) - 1, Math.max(...DATA.teams.map((d) => d.netRe)) + 1];
+      const xExtent = [Math.min(...DATA.teams.map((d) => d.recoveredRe)) - 1, Math.max(...DATA.teams.map((d) => d.recoveredRe)) + 1];
       const yExtent = [Math.min(...DATA.teams.map((d) => d.totalForgoneRe)) - 1, Math.max(...DATA.teams.map((d) => d.totalForgoneRe)) + 1];
       const x = linear(xExtent[0], xExtent[1], margin.left, width - margin.right);
       const y = linear(yExtent[0], yExtent[1], height - margin.bottom, margin.top);
       const attemptScale = linear(Math.min(...DATA.teams.map((d) => d.attempts)), Math.max(...DATA.teams.map((d) => d.attempts)), 10, 19);
 
-      [15, 20, 25, 30].filter((v) => v >= xExtent[0] && v <= xExtent[1]).forEach((tick) => {
+      [5, 10, 15, 20, 25, 30].filter((v) => v >= xExtent[0] && v <= xExtent[1]).forEach((tick) => {
         svg.append(svgNode('line', { x1: x(tick), x2: x(tick), y1: margin.top, y2: height - margin.bottom, stroke: COLORS.grid, opacity: 0.65 }));
         svg.append(svgNode('text', { x: x(tick), y: height - margin.bottom + 19, 'text-anchor': 'middle', class: 'svg-tick' }, String(tick)));
       });
-      [40, 45, 50, 55].filter((v) => v >= yExtent[0] && v <= yExtent[1]).forEach((tick) => {
+      [15, 20, 25, 30, 35, 40, 45, 50, 55].filter((v) => v >= yExtent[0] && v <= yExtent[1]).forEach((tick) => {
         svg.append(svgNode('line', { x1: margin.left, x2: width - margin.right, y1: y(tick), y2: y(tick), stroke: COLORS.grid, opacity: 0.65 }));
         svg.append(svgNode('text', { x: margin.left - 8, y: y(tick) + 4, 'text-anchor': 'end', class: 'svg-tick' }, String(tick)));
       });
@@ -607,18 +633,17 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       DATA.teams.forEach((d) => {
         const group = svgNode('g', { class: d.team === selectedTeam ? 'team-point selected' : 'team-point' });
         const radius = attemptScale(d.attempts);
-        const colorMix = clamp((d.successRate - 0.42) / 0.24, 0, 1);
-        const fill = colorMix > 0.55 ? COLORS.blue : COLORS.red2;
-        const circle = svgNode('circle', { cx: x(d.netRe), cy: y(d.totalForgoneRe), r: radius, fill, opacity: d.team === selectedTeam ? 1 : 0.72, stroke: d.team === selectedTeam ? COLORS.gold : COLORS.white, 'stroke-width': d.team === selectedTeam ? 4 : 1.5 });
-        const label = svgNode('text', { x: x(d.netRe), y: y(d.totalForgoneRe) + 4, 'text-anchor': 'middle', class: 'svg-point-label' }, d.team);
+        const fill = d.team === selectedTeam ? COLORS.blue : COLORS.blue2;
+        const circle = svgNode('circle', { cx: x(d.recoveredRe), cy: y(d.totalForgoneRe), r: radius, fill, opacity: d.team === selectedTeam ? 1 : 0.72, stroke: d.team === selectedTeam ? COLORS.gold : COLORS.white, 'stroke-width': d.team === selectedTeam ? 4 : 1.5 });
+        const label = svgNode('text', { x: x(d.recoveredRe), y: y(d.totalForgoneRe) + 4, 'text-anchor': 'middle', class: 'svg-point-label' }, d.team);
         group.append(circle, label);
         svg.append(group);
-        const html = `<strong>${d.team}</strong><br>${fmt1(d.netRe)} net challenge RE<br>${fmt1(d.totalForgoneRe)} potential RE uncorrected<br><span>${pct(d.successRate)} success · ${d.attempts} attempts</span>`;
+        const html = `<strong>${d.team}</strong><br>${fmt1(d.recoveredRe)} correction runs<br>${fmt1(d.totalForgoneRe)} potential RE uncorrected<br><span>${pct(d.successRate)} success · ${d.attempts} attempts</span>`;
         addHover(wrapper, group, html);
         group.addEventListener('click', () => selectTeam(d.team));
       });
 
-      svg.append(svgNode('text', { x: (margin.left + width - margin.right) / 2, y: height - 8, 'text-anchor': 'middle', class: 'svg-axis-title' }, 'Net challenge RE gained'));
+      svg.append(svgNode('text', { x: (margin.left + width - margin.right) / 2, y: height - 8, 'text-anchor': 'middle', class: 'svg-axis-title' }, 'Correction runs recovered'));
       const yTitle = svgNode('text', { x: 15, y: height / 2, 'text-anchor': 'middle', class: 'svg-axis-title', transform: `rotate(-90 15 ${height / 2})` }, 'Potential RE uncorrected');
       svg.append(yTitle);
     }
@@ -626,14 +651,14 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     function renderRoleComparison() {
       const root = document.getElementById('role-comparison');
       const maxAttempts = Math.max(...DATA.playerRoles.map((d) => d.attempts));
-      const maxRe = Math.max(...DATA.playerRoles.map((d) => d.netRe));
+      const maxRe = Math.max(...DATA.playerRoles.map((d) => d.recoveredRe));
       root.innerHTML = DATA.playerRoles.map((d) => {
         const color = d.role === 'catcher' ? 'var(--abs-red)' : d.role === 'batter' ? 'var(--abs-blue)' : 'var(--abs-gold)';
         return `<div class="role-row">
           <strong>${d.role}</strong>
           <div class="role-metric"><span>Attempts <b>${comma(d.attempts)}</b></span><div><i style="width:${(d.attempts / maxAttempts) * 100}%;background:${color}"></i></div></div>
           <div class="role-metric"><span>Success <b>${pct(d.successRate)}</b></span><div><i style="width:${d.successRate * 100}%;background:${color}"></i></div></div>
-          <div class="role-metric"><span>Net RE <b>${fmt1(d.netRe)}</b></span><div><i style="width:${(d.netRe / maxRe) * 100}%;background:${color}"></i></div></div>
+          <div class="role-metric"><span>Recovered RE <b>${fmt1(d.recoveredRe)}</b></span><div><i style="width:${(d.recoveredRe / maxRe) * 100}%;background:${color}"></i></div></div>
         </div>`;
       }).join('');
     }
@@ -652,7 +677,12 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       const height = width < 500 ? 390 : 440;
       setupSvg(svg, width, height);
       const margin = { top: 20, right: 24, bottom: 48, left: 52 };
-      if (!players.length) return;
+      if (!players.length) {
+        svg.append(svgNode('text', {x: width / 2, y: 36, 'text-anchor': 'middle', class: 'svg-label'}, 'No players meet these filters.'));
+        svg.style.height = '80px';
+        svg.setAttribute('viewBox', `0 0 ${width} 80`);
+        return;
+      }
       const maxAttempts = Math.max(...players.map((d) => d.attempts)) * 1.08;
       const x = linear(0, maxAttempts, margin.left, width - margin.right);
       const successMin = Math.max(0, Math.min(...players.map((d) => d.successRate)) - 0.05);
@@ -665,15 +695,16 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
         svg.append(svgNode('line', { x1: margin.left, x2: width - margin.right, y1: y(tick), y2: y(tick), stroke: COLORS.grid, opacity: 0.7 }));
         svg.append(svgNode('text', { x: margin.left - 7, y: y(tick) + 4, 'text-anchor': 'end', class: 'svg-tick' }, pct(tick, 0)));
       });
-      [0, 40, 80, 120].filter((tick) => tick <= maxAttempts).forEach((tick) => {
+      const step = [1, 2, 5, 10, 20, 50, 100].find(v => maxAttempts / v <= 6) ?? 100;
+      for (let tick = 0; tick <= maxAttempts; tick += step) {
         svg.append(svgNode('text', { x: x(tick), y: height - margin.bottom + 19, 'text-anchor': 'middle', class: 'svg-tick' }, String(tick)));
-      });
+      }
 
       players.forEach((d) => {
         const fill = d.role === 'catcher' ? COLORS.red : d.role === 'batter' ? COLORS.blue : COLORS.gold;
-        const circle = svgNode('circle', { cx: x(d.attempts), cy: y(d.successRate), r: clamp(4 + d.netRe / 3, 4, 10), fill, opacity: 0.72, stroke: COLORS.white, 'stroke-width': 1.2 });
+        const circle = svgNode('circle', { cx: x(d.attempts), cy: y(d.successRate), r: clamp(4 + d.recoveredRe / 3, 4, 10), fill, opacity: 0.72, stroke: COLORS.white, 'stroke-width': 1.2 });
         svg.append(circle);
-        addHover(wrapper, circle, `<strong>${d.name} · ${d.team}</strong><br>${d.attempts} attempts · ${pct(d.successRate)} success<br><span>${fmt1(d.netRe)} net RE · ${d.role}</span>`);
+        addHover(wrapper, circle, `<strong>${d.name} · ${d.team}</strong><br>${d.attempts} attempts · ${pct(d.successRate)} success<br><span>${fmt1(d.recoveredRe)} correction runs · ${d.role}</span>`);
       });
       svg.append(svgNode('text', { x: (margin.left + width - margin.right) / 2, y: height - 8, 'text-anchor': 'middle', class: 'svg-axis-title' }, 'Attempts'));
       svg.append(svgNode('text', { x: 15, y: height / 2, 'text-anchor': 'middle', class: 'svg-axis-title', transform: `rotate(-90 15 ${height / 2})` }, 'Success rate'));
@@ -682,14 +713,14 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     function renderPlayerTable() {
       const ranking = document.getElementById('player-ranking').value;
       const players = [...filteredPlayers()].sort((a, b) => b[ranking] - a[ranking]).slice(0, 20);
-      const maxRe = Math.max(...players.map((d) => d.netRe), 1);
+      const maxRe = Math.max(...players.map((d) => d.recoveredRe), 1);
       document.getElementById('player-table-body').innerHTML = players.map((d) => `
         <tr>
           <td><strong>${d.name}</strong><span>${d.team}</span></td>
           <td><span class="role-chip ${d.role}">${d.role}</span></td>
           <td class="numeric">${d.attempts}</td>
           <td class="numeric">${pct(d.successRate)}</td>
-          <td class="numeric re-cell"><div><i style="width:${Math.max(2, (d.netRe / maxRe) * 100)}%"></i></div><b>${fmt1(d.netRe)}</b></td>
+          <td class="numeric re-cell"><div><i style="width:${Math.max(2, (d.recoveredRe / maxRe) * 100)}%"></i></div><b>${fmt1(d.recoveredRe)}</b></td>
         </tr>`).join('');
       const role = document.getElementById('player-role').value;
       const min = document.getElementById('player-min').value;
@@ -699,6 +730,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
 
     function bindPlayerControls() {
       ['player-role', 'player-min'].forEach((id) => document.getElementById(id).addEventListener('change', () => {
+        if (id === 'player-role' && !filteredPlayers().length) document.getElementById('player-min').value = '1';
         renderPlayerScatter();
         renderPlayerTable();
       }));
@@ -745,7 +777,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       innings.forEach((inning, i) => {
         const center = margin.left + groupWidth * (i + 0.5);
         ['missed', 'out'].forEach((type, j) => {
-          const d = relevant.find((row) => row.inning === inning && row.type === type);
+          const d = relevant.find((row) => row.inning === inning && row.type === type) ?? { re: 0, opportunities: 0 };
           const x = center + (j === 0 ? -barWidth : 0);
           const rect = svgNode('rect', { x, y: y(d.re), width: barWidth - 1, height: y(0) - y(d.re), fill: type === 'missed' ? COLORS.blue2 : COLORS.red, rx: 2 });
           svg.append(rect);
@@ -819,7 +851,64 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
       svg.append(svgNode('text', { x: width / 2, y: height - 6, 'text-anchor': 'middle', class: 'svg-tick' }, 'Horizontal location'));
     }
 
+    function renderPolicyComparison() {
+      const role = document.getElementById('policy-role').value;
+      const row = DATA.policy.comparison.find(d => d.role === role);
+      const runs = value => value.toFixed(3);
+      const policies = [['Observed decisions', row.observed_per_game], ['Challenge policy', row.policy_per_game]];
+      const max = DATA.policy.comparison.find(d => d.role === 'combined').policy_per_game;
+      document.getElementById('policy-comparison').innerHTML = policies.map(([label, value]) =>
+        `<div class="policy-row"><span>${label}</span><div><i style="width:${100*value/max}%"></i></div><b>${runs(value)}</b></div>`).join('') +
+        `<p class="gain-note"><b>+${runs(row.gain_per_game)} runs per game</b> (${row.percent_improvement.toFixed(1)}% more). Paired 95% interval for the gain, ${runs(row.gain_lower95)} to ${runs(row.gain_upper95)}.</p>`;
+    }
+
+    function renderPolicyTables() {
+      const metric = policy => DATA.policy.metrics.find(d => d.policy === policy);
+      const pair = [metric('observed'), metric('bellman_optimal')];
+      function tableRows(target, rows) {
+        document.getElementById(target).innerHTML = rows.map(([label, values]) =>
+          `<tr><th scope="row">${label}</th>${values.map(value => `<td class="numeric">${value}</td>`).join('')}</tr>`).join('');
+      }
+      tableRows('policy-metrics', [
+        ['Challenges per game', pair.map(d => d.attempts_per_game.toFixed(2))],
+        ['Overturn rate', pair.map(d => pct(d.success_rate))],
+        ['Runs per overturn', pair.map(d => d.runs_per_overturn.toFixed(3))]
+      ]);
+      const cases = ['Starling Marte', 'Nathaniel Lowe'].map(name => DATA.policy.cases.find(d => d.player === name));
+      tableRows('policy-cases', [
+        ['Count', cases.map(d => d.count_state)],
+        ['Runs at stake', cases.map(d => d.gain_re.toFixed(3))],
+        ['Required overturn probability', cases.map(d => pct(d.posterior_threshold))],
+        ['Modeled challenge frequency', cases.map(d => pct(d.conditional_action_probability))]
+      ]);
+    }
+
+    function renderInventoryChart() {
+      const svg = document.getElementById('inventory-chart');
+      const rows = DATA.policy.inventory.filter(d => d.role === document.getElementById('inventory-role').value);
+      const width = chartWidth(svg), height = 205;
+      setupSvg(svg, width, height);
+      const x = linear(1, 9, 42, width - 20), y = linear(0, 0.7, height - 42, 10);
+      for (const tick of [0, .2, .4, .6]) {
+        svg.append(svgNode('text', {x: 30, y: y(tick) + 4, 'text-anchor': 'end', class: 'svg-tick'}, pct(tick,0)),
+          svgNode('line', {x1: 36, x2: width-13, y1: y(tick), y2: y(tick), stroke: COLORS.grid}));
+      }
+      rows.forEach(d => svg.append(svgNode('text', {x: x(d.inning), y: height - 24, class: 'svg-tick', 'text-anchor':'middle'}, d.inning)));
+      svg.append(svgNode('text', {x: width/2, y: height - 4, class:'svg-axis-title', 'text-anchor':'middle'}, 'Inning'));
+      for (const [key, color, label] of [['q_threshold_k1', COLORS.blue, 'One left'], ['q_threshold_k2', COLORS.red, 'Two left']]) {
+        svg.append(svgNode('polyline', {points: rows.map(d => `${x(d.inning)},${y(d[key])}`).join(' '), fill: 'none', stroke: color, 'stroke-width': 2.5}));
+        for (const d of rows) {
+          const marker = svgNode('circle', {cx: x(d.inning), cy: y(d[key]), r: 4, fill: color});
+          marker.append(svgNode('title', {}, `Inning ${d.inning}, ${label.toLowerCase()}: ${pct(d[key])}`));
+          svg.append(marker);
+        }
+      }
+      document.getElementById('inventory-summary').textContent =
+        `With one challenge left, the required probability falls from ${pct(rows[0].q_threshold_k1)} in the first to ${pct(rows[8].q_threshold_k1)} in the ninth. With two left, it falls from ${pct(rows[0].q_threshold_k2)} to ${pct(rows[8].q_threshold_k2)}.`;
+    }
+
     function renderAllCharts() {
+      renderInventoryChart();
       renderValueChart();
       renderTeamLossChart();
       renderTeamScatter();
@@ -831,6 +920,10 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     }
 
     function initialize() {
+      renderPolicyComparison();
+      renderPolicyTables();
+      document.getElementById('policy-role').addEventListener('change', renderPolicyComparison);
+      document.getElementById('inventory-role').addEventListener('change', renderInventoryChart);
       renderKpis();
       renderOpportunityFlow();
       renderTeamControls();
@@ -903,8 +996,7 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     .loading-state, .error-state { padding: 5rem 0; text-align: center; color: var(--abs-muted); }
     .error-state { color: var(--abs-red); }
     .dashboard-section { padding: 4.5rem 0 1rem; border-bottom: 1px solid var(--abs-border); scroll-margin-top: 3rem; }
-    .section-heading { display: grid; grid-template-columns: 3.2rem 1fr; gap: .9rem; align-items: start; margin-bottom: 2rem; }
-    .section-number { color: var(--abs-red); font-size: .78rem; font-weight: 700; letter-spacing: .09em; }
+    .section-heading { margin-bottom: 2rem; }
     .section-heading h2 { font-size: clamp(1.75rem, 4vw, 2.8rem); line-height: 1.05; letter-spacing: -.035em; font-weight: 700; }
     .section-heading div p { margin-top: .55rem; max-width: 740px; color: var(--abs-muted); line-height: 1.55; }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .85rem; }
@@ -913,10 +1005,17 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     .kpi-card span { display: block; color: var(--abs-muted); font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
     .kpi-card strong { display: block; margin-top: .35rem; color: var(--abs-blue); font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1; letter-spacing: -.035em; }
     .kpi-card small { display: block; margin-top: .55rem; color: var(--abs-muted); font-size: .73rem; line-height: 1.35; }
-    .league-answer { display: grid; grid-template-columns: minmax(190px, .6fr) 2fr; gap: 1.4rem; align-items: center; margin-top: 1rem; padding: 1.2rem 0; border-block: 1px solid var(--abs-border); }
-    .answer-label { display: block; color: var(--abs-red); font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-    .league-answer strong { display: block; margin-top: .2rem; font-size: 1.65rem; letter-spacing: -.03em; }
-    .league-answer p { color: var(--abs-muted); line-height: 1.5; }
+    .policy-row { display: grid; grid-template-columns: 8.2em 1fr 3em; gap: .6rem; align-items: center; margin: .6rem 0; font-size: .88rem; }
+    .policy-row div { background: var(--abs-warm-2); }
+    .policy-row i { display: block; height: 1.1rem; background: var(--abs-blue-2); }
+    .policy-row:nth-child(2) i { background: var(--abs-blue); }
+    .gain-note { margin: 1rem 0 .3rem; font-size: .9rem; line-height: 1.5; }
+    .line-key { display: flex; gap: 1.2rem; font-size: .78rem; }
+    .line-key span::before { content: ''; display: inline-block; width: 1rem; height: .22rem; vertical-align: middle; margin-right: .3rem; background: var(--abs-blue); }
+    .opportunity-key span:first-child::before { background: var(--abs-blue-2); }
+    .line-key span + span::before { background: var(--abs-red); }
+    .abs-dashboard tbody th { text-transform: none; letter-spacing: normal; font-weight: 500; font-size: .82rem; border-bottom: 1px solid var(--abs-border); }
+    .methods-footer a { color: var(--abs-blue); text-decoration: underline; }
     .visual-grid { display: grid; gap: 2.5rem; margin-top: 2.7rem; }
     .visual-grid.two-up { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .visual-block { min-width: 0; }
@@ -944,9 +1043,6 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     .flow-legend b { grid-column: 2; font-size: 1.15rem; }
     .flow-legend small { grid-column: 2; color: var(--abs-muted); font-size: .65rem; line-height: 1.3; }
     .flow-answer { margin-top: 1.2rem; color: var(--abs-muted); font-size: .82rem; line-height: 1.45; }
-    .benchmark-note { display: grid; grid-template-columns: auto 1fr; gap: .65rem; align-items: baseline; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--abs-border); }
-    .benchmark-note strong { color: var(--abs-red); font-size: 1.35rem; }
-    .benchmark-note span { color: var(--abs-muted); font-size: .76rem; line-height: 1.4; }
     .team-control-row, .player-controls { display: flex; flex-wrap: wrap; gap: .9rem; margin-bottom: 1rem; }
     .team-control-row label, .player-controls label, .dimension-control, .leaderboard-title label { color: var(--abs-muted); font-size: .72rem; font-weight: 700; }
     select { display: block; min-width: 160px; margin-top: .32rem; padding: .58rem 2rem .58rem .7rem; color: var(--abs-blue); background: #fff; border: 1px solid var(--abs-border); border-radius: .42rem; font: inherit; font-size: .82rem; }
@@ -1005,14 +1101,12 @@ const dataUrl = `${import.meta.env.BASE_URL}abs/data.json`;
     }
 
     @media (max-width: 600px) {
-      .abs-wrap { width: min(100% - 1.1rem, 1180px); }
+      .abs-wrap { width: min(calc(100% - 1.1rem), 1180px); }
       .abs-hero { padding: 3.5rem 0 3rem; }
       .dashboard-section { padding-top: 3.5rem; }
-      .section-heading { grid-template-columns: 2rem 1fr; }
       .kpi-grid { gap: .55rem; }
       .kpi-card { padding: .85rem; }
       .kpi-card strong { font-size: 1.35rem; }
-      .league-answer { grid-template-columns: 1fr; gap: .65rem; }
       .flow-legend { grid-template-columns: 1fr; }
       .flow-legend div { grid-template-columns: .7rem 4.5rem 3.2rem 1fr; }
       .flow-legend span { grid-row: auto; }

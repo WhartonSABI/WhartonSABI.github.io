@@ -1,16 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = process.cwd();
-const SRC_ROOT = path.resolve(ROOT, '../lab/projects/nfl-elo/data/output');
-const OUT_FILE = path.resolve(ROOT, 'public/nfl-elo/data.json');
-const MATCHUPS_FILE = path.resolve(ROOT, '../lab/projects/nfl-elo/data/input/matchups.csv');
-const GAME_IDS_FILE = path.resolve(ROOT, '../lab/projects/nfl-elo/data/input/hudl_iq_game_ids.csv');
-
-const MODELS = [
-  { key: 'win', label: 'Win Model', file: 'win/path_uncertainty_weekly_win_bt_ridge.csv' },
-  { key: 'severity', label: 'Severity Model', file: 'severity/path_uncertainty_weekly_severity_bt_ridge.csv' },
-];
+const revisionRoot = path.resolve(process.env.NFL_ELO_REVISION_DIR ?? '../lab/projects/nfl-elo/data/revision');
+const intervalsFile = path.join(revisionRoot, 'retrieval/weekly-reporting-cohorts-run11-v3-20261005/results/reporting_cohort_weekly_intervals.csv');
+const validationFile = path.join(revisionRoot, 'runs/revision-20261007-12-tuned-baseline-validation/results/validation_summary.csv');
+const outputFile = path.resolve('public/nfl-elo/data.json');
 
 function parseCSV(text) {
   const lines = text.trim().split(/\r?\n/);
@@ -54,147 +48,64 @@ function parseLine(line) {
   return out;
 }
 
-function toNum(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-}
-
-function toBool(v) {
-  return String(v).toLowerCase() === 'true';
-}
-
-function roleLabel(role) {
-  if (role === 'Rusher') return 'Rushers';
-  if (role === 'Blocker') return 'Blockers';
-  return role;
-}
-
-function buildSnapLookup() {
-  const gameIdsRaw = fs.readFileSync(GAME_IDS_FILE, 'utf8');
-  const gameRows = parseCSV(gameIdsRaw);
-  const gameToWeek = new Map();
-  for (const r of gameRows) {
-    const gid = r.game_id;
-    const week = toNum(r.week);
-    if (gid && week !== null) gameToWeek.set(gid, week);
+function numeric(value, field) {
+  if (value === undefined || value.trim() === '' || !Number.isFinite(Number(value))) {
+    throw new Error(`Invalid ${field}: ${value}`);
   }
-
-  const matchupsRaw = fs.readFileSync(MATCHUPS_FILE, 'utf8');
-  const matchupRows = parseCSV(matchupsRaw);
-  const snapMap = new Map();
-
-  for (const r of matchupRows) {
-    const gid = r.game_id;
-    const week = gameToWeek.get(gid);
-    if (week === undefined) continue;
-
-    const rusher = r.rusher_name;
-    const blocker = r.blocker_name;
-    if (rusher) {
-      const key = `Rusher|${rusher}|${week}`;
-      snapMap.set(key, (snapMap.get(key) ?? 0) + 1);
-    }
-    if (blocker) {
-      const key = `Blocker|${blocker}|${week}`;
-      snapMap.set(key, (snapMap.get(key) ?? 0) + 1);
-    }
-  }
-
-  return snapMap;
+  return Number(value);
 }
 
-function modelFromCSV(filePath, snapLookup) {
-  const raw = fs.readFileSync(filePath, 'utf8');
-  const rows = parseCSV(raw)
-    .map((r) => ({
-      player: r.player_name,
-      role: r.role,
-      week: toNum(r.week_index),
-      weekNum: toNum(r.week_num),
-      playedThisWeek: toBool(r.played_this_week),
-      score: toNum(r.observed_score),
-    }))
-    .filter((r) => r.player && r.role && r.week !== null && r.score !== null);
-
-  const byRole = new Map();
-
-  for (const row of rows) {
-    if (!byRole.has(row.role)) byRole.set(row.role, new Map());
-    const rolePlayers = byRole.get(row.role);
-    if (!rolePlayers.has(row.player)) rolePlayers.set(row.player, []);
-    rolePlayers.get(row.player).push(row);
-  }
-
-  const roles = {};
-
-  for (const [role, playerMap] of byRole.entries()) {
-    const players = [];
-
-    for (const [player, items] of playerMap.entries()) {
-      items.sort((a, b) => a.week - b.week);
-      let gamesPlayed = 0;
-      let scoreSum = 0;
-      const series = items.map((r) => {
-        if (r.playedThisWeek) gamesPlayed += 1;
-        scoreSum += r.score;
-        const snapsInGame = snapLookup.get(`${role}|${player}|${r.weekNum}`) ?? 0;
-        return {
-          week: r.week,
-          weekNum: r.weekNum,
-          playedThisWeek: r.playedThisWeek,
-          gamesPlayed,
-          score: r.score,
-          snapsInGame,
-        };
-      });
-
-      players.push({
-        name: player,
-        role,
-        weeksPresent: series.length,
-        gamesPlayedFinal: gamesPlayed,
-        meanScore: scoreSum / series.length,
-        scoreDelta: series[series.length - 1].score - series[0].score,
-        series,
-      });
-    }
-
-    const eligible = players.filter((p) => p.gamesPlayedFinal >= 8);
-    const top5 = [...eligible].sort((a, b) => b.meanScore - a.meanScore).slice(0, 5).map((p) => p.name);
-
-    roles[role] = {
-      label: roleLabel(role),
-      players,
-      defaultPlayers: top5,
+const models = Object.fromEntries(['win', 'severity'].map((key) => [key, {
+  roles: { Rusher: { players: [] }, Blocker: { players: [] } },
+}]));
+const players = new Map();
+for (const row of parseCSV(fs.readFileSync(intervalsFile, 'utf8'))) {
+  if (row.observed_eligible === 'FALSE') continue; // The source leaves pre-debut estimates undefined.
+  const { model, role, player_name: name } = row;
+  const key = [model, role, row.player_key].join('|');
+  if (!players.has(key)) {
+    const player = {
+      name,
+      seasonRank: numeric(row.season_end_rank, 'season rank'),
+      matchups: numeric(row.fullseason_interactions, 'full-season matchups'),
+      series: [],
     };
+    models[model].roles[role].players.push(player);
+    players.set(key, player);
   }
-
-  return { roles };
-}
-
-function main() {
-  const snapLookup = buildSnapLookup();
-
-  const payload = {
-    generatedAt: new Date().toISOString(),
-    season: '2021',
-    models: {},
+  const point = {
+    week: numeric(row.week, 'week'),
+    score: numeric(row.point, 'rating'),
+    matchups: numeric(row.role_interactions, 'cumulative matchups'),
   };
-
-  for (const m of MODELS) {
-    const filePath = path.join(SRC_ROOT, m.file);
-    if (!fs.existsSync(filePath)) {
-      throw new Error(`Missing source file: ${filePath}`);
-    }
-    payload.models[m.key] = {
-      label: m.label,
-      ...modelFromCSV(filePath, snapLookup),
-    };
+  if (row.interval_status === 'complete') {
+    if (Number(row.n_boot) !== 1000) throw new Error(`Unexpected bootstrap count for ${key}`);
+    point.lower = numeric(row.lower, 'lower bound');
+    point.upper = numeric(row.upper, 'upper bound');
   }
-
-  fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
-  fs.writeFileSync(OUT_FILE, `${JSON.stringify(payload)}\n`, 'utf8');
-  console.log(`Wrote ${OUT_FILE}`);
+  players.get(key).series.push(point);
 }
 
-main();
+for (const model of Object.values(models)) {
+  for (const group of Object.values(model.roles)) {
+    group.players.sort((a, b) => a.seasonRank - b.seasonRank);
+    for (const player of group.players) player.series.sort((a, b) => a.week - b.week);
+  }
+}
+
+for (const row of parseCSV(fs.readFileSync(validationFile, 'utf8'))) {
+  if (row.baseline !== 'training_cv_selected') continue;
+  models[row.model].validation = {
+    reduction: numeric(row.percent_improvement, 'log loss reduction'),
+    lower: numeric(row.percent_improvement_q025, 'lower reduction bound'),
+    upper: numeric(row.percent_improvement_q975, 'upper reduction bound'),
+    games: numeric(row.test_games, 'held-out games'),
+  };
+}
+for (const model of Object.values(models)) {
+  if (!model.validation) throw new Error('Missing tuned historical comparison');
+}
+
+fs.mkdirSync(path.dirname(outputFile), { recursive: true });
+fs.writeFileSync(outputFile, `${JSON.stringify({ season: 2021, models })}\n`);
+console.log(`Wrote ${outputFile}`);

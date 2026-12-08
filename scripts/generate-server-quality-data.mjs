@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 const ROOT = process.cwd();
-const SRC_DIR = path.resolve(ROOT, '../lab/projects/server-quality/figures/bbc_visuals/historical_sqs');
+const PROJECT = path.resolve(ROOT, '../lab/projects/server-quality');
+const SRC_DIR = path.join(PROJECT, 'figures/bbc_visuals/historical_sqs');
 const OUT_FILE = path.resolve(ROOT, 'public/server-quality/data.json');
 
 const TOURNAMENTS = [
@@ -60,18 +62,22 @@ function parseLine(line) {
 }
 
 function toNum(v) {
+  if (v == null || v.trim() === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
 
+function readCompressedCSV(file) {
+  return parseCSV(gunzipSync(fs.readFileSync(file)).toString('utf8'));
+}
+
 function buildGroup(tournament, gender) {
-  const file = path.join(SRC_DIR, `historical_projected_sqs_${tournament}_${gender}.csv`);
+  const file = path.join(SRC_DIR, `historical_projected_sqs_${tournament}_${gender}.csv.gz`);
   if (!fs.existsSync(file)) {
     throw new Error(`Missing source file: ${file}`);
   }
 
-  const raw = fs.readFileSync(file, 'utf8');
-  const rows = parseCSV(raw)
+  const rows = readCompressedCSV(file)
     .map((r) => ({
       year: toNum(r.year),
       player: r.ServerName,
@@ -129,15 +135,7 @@ function buildGroup(tournament, gender) {
     return b.totalServes - a.totalServes;
   });
 
-  const recurring = players
-    .filter((p) => p.yearsPresent >= 5)
-    .sort((a, b) => {
-      if (b.yearsPresent !== a.yearsPresent) return b.yearsPresent - a.yearsPresent;
-      if (b.meanCentered !== a.meanCentered) return b.meanCentered - a.meanCentered;
-      return b.totalServes - a.totalServes;
-    });
-
-  const defaultPlayers = recurring.slice(0, 10).map((p) => p.name);
+  const defaultPlayers = players.filter((p) => p.yearsPresent >= 5).slice(0, 5).map((p) => p.name);
   const years = Array.from(yearSet).sort((a, b) => a - b);
 
   return {
@@ -148,8 +146,8 @@ function buildGroup(tournament, gender) {
 }
 
 function main() {
+  const benchmarks = readCompressedCSV(path.join(PROJECT, 'data/results/benchmarking/task_aligned_baselines.csv.gz'));
   const payload = {
-    generatedAt: new Date().toISOString(),
     metricDefaults: {
       defaultMetric: 'centered',
       labels: {
@@ -167,7 +165,22 @@ function main() {
     };
 
     for (const g of GENDERS) {
+      const rows = benchmarks.filter((r) => r.dataset === `${t.key}_${g.key}`);
+      const validation = {};
+      for (const r of rows) {
+        const correlation = toNum(r.correlation);
+        const servers = toNum(r.n);
+        if (correlation === null || Math.abs(correlation) > 1 || !(servers > 0)) {
+          throw new Error(`Invalid correlation or server count for ${r.dataset} ${r.predictor}`);
+        }
+        validation[r.split] ??= {};
+        validation[r.split][r.serve_type] ??= {};
+        const cell = validation[r.split][r.serve_type][r.predictor] ??= {};
+        cell[r.outcome] = correlation;
+        cell.servers = servers;
+      }
       payload.tournaments[t.key].genders[g.key] = {
+        validation,
         label: g.label,
         ...buildGroup(t.key, g.key),
       };

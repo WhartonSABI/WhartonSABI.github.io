@@ -5,11 +5,11 @@ const dataUrl = `${import.meta.env.BASE_URL}curlers/data.json`;
 ---
 <LayoutCurlers
   title="Power Play Recommender"
-  description="Interactive curling decision recommender."
+  description="Compare mixed-doubles win probability when the hammer team uses or saves its power play."
 >
   <header>
     <h1>Power Play Recommender</h1>
-    <p>Wharton Sports Analytics &bull; UPenn</p>
+    <p>Your team has the hammer and one power play left. When should you use it?</p>
   </header>
 
   <main>
@@ -35,18 +35,19 @@ const dataUrl = `${import.meta.env.BASE_URL}curlers/data.json`;
 
           <div class="card">
             <div class="toggle-row">
-              <span class="toggle-label">Opponent PP available</span>
-              <button class="toggle on" id="opp-pp" aria-label="Toggle opponent PP"></button>
+              <span class="toggle-label">Opponent still has a power play</span>
+              <button class="toggle on" id="opp-pp" aria-label="Opponent still has a power play" aria-pressed="true"></button>
             </div>
             <div class="elo-section">
-              <div class="card-title" style="margin-top:0.4rem">Team strength (Elo gap)</div>
+              <label for="strength" class="card-title" style="display:block;margin-top:0.4rem">Team strength (Bradley–Terry log-odds gap)</label>
               <div class="elo-row">
                 <span style="font-size:0.7rem;color:var(--muted)">Weaker</span>
-                <input type="range" class="elo-slider" id="elo" min="-200" max="200" step="10" value="0">
+                <input type="range" class="elo-slider" id="strength" min="-3" max="3" step="0.1" value="0">
                 <span style="font-size:0.7rem;color:var(--muted)">Stronger</span>
-                <span class="elo-val" id="elo-val">0</span>
+                <span class="elo-val" id="strength-val">0.0</span>
               </div>
             </div>
+            <p class="context-note" id="strength-context"></p>
           </div>
         </div>
 
@@ -55,24 +56,28 @@ const dataUrl = `${import.meta.env.BASE_URL}curlers/data.json`;
             <div class="rec-label">Recommendation</div>
             <div class="rec-text" id="rec-text">&mdash;</div>
             <div class="delta-row" id="delta-row">&nbsp;</div>
+            <div class="card-title" style="margin-top:0.8rem">Estimated chance to win</div>
             <div class="wp-bars">
               <div class="wp-row">
                 <span class="wp-label">Use</span>
                 <div class="wp-track">
-                  <div class="wp-fill use-bar" id="bar-use" style="width:0%">
-                    <span class="wp-pct" id="pct-use"></span>
-                  </div>
+                  <div class="wp-fill use-bar" id="bar-use" style="width:0%"></div>
                 </div>
+                <strong class="bar-value" id="pct-use"></strong>
               </div>
               <div class="wp-row">
-                <span class="wp-label">Save</span>
+                <span class="wp-label" id="regular-label">Save</span>
                 <div class="wp-track">
-                  <div class="wp-fill save-bar" id="bar-save" style="width:0%">
-                    <span class="wp-pct" id="pct-save"></span>
-                  </div>
+                  <div class="wp-fill save-bar" id="bar-save" style="width:0%"></div>
                 </div>
+                <strong class="bar-value" id="pct-save"></strong>
               </div>
             </div>
+          </div>
+          <div class="card">
+            <h2 class="card-title">Power-play value by end</h2>
+            <p class="context-note">Each end uses the selected score and matchup. Positive values favor using the power play. Changes are in percentage points (pp).</p>
+            <div class="timing-grid" id="timing-grid"></div>
           </div>
         </div>
 
@@ -88,7 +93,7 @@ const dataUrl = `${import.meta.env.BASE_URL}curlers/data.json`;
   <script define:vars={{ dataUrl }}>
     let DATA = null;
 
-    let st = { end: 1, sd: 0, oppPP: 1, elo: 0 };
+    let st = { end: 1, sd: 0, oppPP: 1, strength: 0 };
 
     const endGroup = document.getElementById("end-group");
     for (let e = 1; e <= 8; e++) {
@@ -116,20 +121,21 @@ const dataUrl = `${import.meta.env.BASE_URL}curlers/data.json`;
     oppToggle.addEventListener("click", () => {
       st.oppPP = st.oppPP ? 0 : 1;
       oppToggle.classList.toggle("on", !!st.oppPP);
+      oppToggle.setAttribute("aria-pressed", String(!!st.oppPP));
       update();
     });
 
-    const eloSlider = document.getElementById("elo");
-    const eloVal = document.getElementById("elo-val");
-    eloSlider.addEventListener("input", () => {
-      st.elo = +eloSlider.value;
-      eloVal.textContent = st.elo > 0 ? "+" + st.elo : st.elo;
+    const strengthSlider = document.getElementById("strength");
+    const strengthVal = document.getElementById("strength-val");
+    strengthSlider.addEventListener("input", () => {
+      st.strength = +strengthSlider.value;
+      strengthVal.textContent = (st.strength > 0 ? "+" : "") + st.strength.toFixed(1);
       update();
     });
 
     function update() {
       if (!DATA) return;
-      const key = `${st.end}|${st.sd}|${st.oppPP}|${st.elo}`;
+      const key = `${st.end}|${st.sd}|${st.oppPP}|${Math.round(st.strength * 10)}`;
       const entry = DATA[key];
       if (!entry) return;
 
@@ -137,17 +143,27 @@ const dataUrl = `${import.meta.env.BASE_URL}curlers/data.json`;
       const wpSave = entry.s;
       const delta = wpUse - wpSave;
       const useNow = delta > 0;
+      const tied = Math.abs(delta) < 1e-7;
+      const strengthWP = 100 / (1 + Math.exp(-st.strength));
+      document.getElementById("strength-context").textContent =
+        `The strength model gives your team a ${strengthWP.toFixed(0)}% chance before the game.`;
 
       const card = document.getElementById("result-card");
-      card.className = "result-card " + (useNow ? "use" : "save");
+      card.className = "result-card " + (tied ? "" : useNow ? "use" : "save");
 
       const recText = document.getElementById("rec-text");
-      recText.textContent = useNow ? "USE PP" : "SAVE PP";
-      recText.className = "rec-text " + (useNow ? "use" : "save");
+      recText.textContent = tied ? "EVEN" : useNow ? "USE POWER PLAY" : st.end === 8 ? "PLAY REGULAR SETUP" : "SAVE POWER PLAY";
+      recText.className = "rec-text " + (tied ? "" : useNow ? "use" : "save");
 
-      const sign = delta > 0 ? "+" : "";
-      document.getElementById("delta-row").innerHTML =
-        `<span style="color:${useNow ? "var(--green)" : "var(--red)"}">${sign}${(delta * 100).toFixed(1)} pp</span> win probability`;
+      document.getElementById("delta-row").textContent = tied ? "Both setups give the same win probability." :
+        `Using it ${useNow ? "raises" : "lowers"} estimated win probability by ${Math.abs(delta * 100) < 0.05 ? "less than 0.1" : Math.abs(delta * 100).toFixed(1)} percentage points.`;
+      document.getElementById("regular-label").textContent = st.end === 8 ? "Regular" : "Save";
+      document.getElementById("timing-grid").innerHTML = Array.from({length: 8}, (_, i) => {
+        const end = i + 1;
+        const values = DATA[`${end}|${st.sd}|${st.oppPP}|${Math.round(st.strength * 10)}`];
+        const gain = (values.u - values.s) * 100;
+        return `<div class="timing-cell ${end === st.end ? 'selected' : ''}"><span>End ${end}</span><strong>${Math.abs(gain) < 0.05 ? '0.0' : (gain > 0 ? '+' : '') + gain.toFixed(1)} pp</strong></div>`;
+      }).join("");
 
       document.getElementById("bar-use").style.width = (wpUse * 100).toFixed(1) + "%";
       document.getElementById("pct-use").textContent = (wpUse * 100).toFixed(1) + "%";
@@ -167,4 +183,11 @@ const dataUrl = `${import.meta.env.BASE_URL}curlers/data.json`;
         document.getElementById("loading").textContent = "Failed to load model data.";
       });
   </script>
+  <style is:global>
+    .context-note { font-size: .82rem; color: #475569; line-height: 1.45; margin: .45rem 0; }
+    .bar-value { min-width: 3.8em; text-align: right; font-size: .84rem; }
+    .timing-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; }
+    .timing-cell { display: grid; gap: .15rem; padding: .4rem .12rem; border: 1px solid #e2e8f0; border-radius: .3rem; text-align: center; font-size: .8rem; }
+    .timing-cell.selected { border: 2px solid var(--penn-blue); padding: calc(.4rem - 1px) 0; }
+  </style>
 </LayoutCurlers>

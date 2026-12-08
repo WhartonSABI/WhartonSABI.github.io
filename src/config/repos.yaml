@@ -13,7 +13,7 @@ seminar:
       repo: abs
       highlights: [Research in Progress]
       preprint: https://arxiv.org/abs/2610.39452
-      description: Develops an optimal challenge policy for MLB's automated ball-strike system by quantifying the run value of challenged and unchallenged calls.
+      description: Weighs the run value of an ABS overturn against the future cost of losing a challenge, then compares the policy with player decisions in 983 held-out MLB games.
       deliverables:
         - label: Interactive Dashboard
           url: /seminar/projects/abs
@@ -21,7 +21,7 @@ seminar:
     - name: Curling Power Play Optimization
       repo: curlers
       highlights: [2026 CSAS Data Challenge Winner, Presented at USOPC Summit 2026 & WSBS 2026]
-      description: A win-probability framework for power play deployment in mixed-doubles curling. Developed for the 2026 CSAS Data Challenge.
+      description: Compares the chance of winning a mixed-doubles curling game when the hammer team uses its power play now or saves it for a later end.
       deliverables:
         - label: Article
           url: https://wsb.wharton.upenn.edu/pulling-the-power-play-a-win-probability-strategy-for-mixed-doubles-curling/
@@ -50,7 +50,7 @@ seminar:
     - name: Rugby Expected Points
       repo: rugby-ep
       highlights: [Published in JQAS]
-      description: An expected-points framework for rugby union with applications to penalty decisions.
+      description: Compares a kick at goal with a kick to touch in rugby union, accounting for field position, the expected territory gain, and uncertainty in both options.
       preprint: https://arxiv.org/abs/2512.00312
       deliverables:
         - label: Published Paper
@@ -83,7 +83,7 @@ lab:
           icon: presentation
     - name: A Unified Server Quality Metric for Tennis
       repo: server-quality
-      description: Constructs a server quality metric from point-by-point data using mixed-effects models.
+      description: Combines serve speed, placement, and player effects to rate tennis serves and tests how well the ratings track outcomes on held-out serves.
       highlights: [Published in JSA, 2025 CMSAC RRC Winner]
       deliverables:
         - label: Paper
@@ -96,7 +96,7 @@ lab:
           icon: app
     - name: NFL Pass Block Ratings
       repo: nfl-elo
-      description: Opponent-adjusted ratings for NFL pass rushers and blockers derived from HUDL tracking data.
+      description: Rates pass rushers and offensive linemen on early matchup strength and full-play disruption using opponent-adjusted tracking data.
       highlights: [In Review at JQAS, Presented at NESSIS 2025]
       preprint: https://arxiv.org/abs/2604.01491
       deliverables:
@@ -109,7 +109,7 @@ lab:
     - name: xG+
       repo: xg-plus
       highlights: [In Review at JQAS, Presented at JSM 2025 & ASIS 2026]
-      description: A more complete probabilistic framework for chance creation and goalscoring in soccer.
+      description: Estimates the chance of scoring across a sequence of attacking opportunities. The interactive app illustrates the November working draft’s replay method with three constructed attacks.
       preprint: https://arxiv.org/abs/2512.00203
       deliverables:
         - label: Research Note
