@@ -82,7 +82,7 @@ people:
     programs:
       - lab 2025
       - seminar 2025
-      - seminar 2026
+      - seminar 2026 associate
       - program: moneyball
         year: 2025
         type: head-ta
@@ -502,7 +502,6 @@ people:
         year: 2025
         role: sophomore
         type: provisional
-      - seminar 2026 provisional
       - lab 2026
       - moneyball 2026 leadership
 
@@ -603,8 +602,7 @@ people:
     bio: Golf.
     github: null
     linkedin: null
-    programs:
-      - seminar 2026 provisional
+    programs: []
 
   - name: Ryan Saito
     email: saito3@sas.upenn.edu
@@ -634,7 +632,7 @@ people:
     github: null
     linkedin: https://www.linkedin.com/in/melinda-alvey-80a52a8a/
     programs:
-      - seminar 2026 provisional
+      - seminar 2026
 
   - name: Lily Zhang
     email: lilyzh@sas.upenn.edu
@@ -758,7 +756,7 @@ people:
       - program: seminar
         year: 2025
         role: freshman
-      - seminar 2026
+      - seminar 2026 associate
 
   - name: Justin Hughes
     email: juhughes@wharton.upenn.edu
@@ -893,5 +891,20 @@ people:
     role: 1y Masters
     roleYear: 2026
     bio: Football, Tracking Data, Win Probability.
+    programs: []
+
+  - name: Chakri Pulipaka
+    email: chakrip@engineering.upenn.edu
+    role: sophomore
+    roleYear: 2026
+    bio: Basketball.
+    programs:
+      - seminar 2026 provisional
+
+  - name: Sammy Cohen
+    email: scohen27@sas.upenn.edu
+    role: sophomore
+    roleYear: 2026
+    bio: Baseball, Tennis.
     programs:
       - seminar 2026 provisional
